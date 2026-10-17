@@ -356,10 +356,11 @@ class Sampler {
   samples = 0;
   lastView = null;
   lastGpu = null;
+  owners = new Map;
   history = {
     system: { cpu: [], memory: [] },
     app: { cpu: [], memory: [] },
-    gpu: { memory: [] }
+    gpu: { memory: [], utilization: [] }
   };
   constructor(source, rootPid, selfPid, gpuSource) {
     this.source = source;
@@ -374,7 +375,8 @@ class Sampler {
     this.samples = 0;
     this.lastView = null;
     this.lastGpu = null;
-    this.history = { system: { cpu: [], memory: [] }, app: { cpu: [], memory: [] }, gpu: { memory: [] } };
+    this.owners.clear();
+    this.history = { system: { cpu: [], memory: [] }, app: { cpu: [], memory: [] }, gpu: { memory: [], utilization: [] } };
   }
   systemCpu() {
     const now = cpuTimes();
@@ -467,12 +469,12 @@ class Sampler {
     } catch {
       memoryUsed = os.totalmem() - os.freemem();
     }
-    let gpu = this.lastGpu;
+    let reading = this.lastGpu;
     try {
-      const reading = await this.gpuSource.gpu();
-      if (reading !== null) {
-        gpu = reading;
-        this.lastGpu = reading;
+      const next = await this.gpuSource.gpu();
+      if (next !== null) {
+        reading = next;
+        this.lastGpu = next;
       }
     } catch {}
     let processes = null;
@@ -493,6 +495,8 @@ class Sampler {
         warnings.push("ports-unavailable");
       view = buildTreeView({ members, processes, rootPid: this.rootPid, selfPid: this.selfPid, cpu, commands, ports });
       this.lastView = view;
+      const groupOf = groupResolver(members, commands);
+      this.owners = new Map([...members.values()].map((member) => [member.process.pid, groupOf(member)]));
     } else {
       view = this.lastView ?? { rootName: "OpenChamber", cpu: 0, memory: 0, groups: [], servers: [], outside: [] };
     }
@@ -511,11 +515,18 @@ class Sampler {
       memoryUsed,
       uptimeSeconds: os.uptime()
     };
+    const gpu = reading && {
+      ...reading,
+      processes: reading.processes.map((process2) => ({ ...process2, group: this.owners.get(process2.pid) ?? null }))
+    };
     if (systemCpu !== null) {
       push(this.history.system.cpu, systemCpu);
       push(this.history.system.memory, memoryUsed);
       if (gpu)
         push(this.history.gpu.memory, gpu.memoryUsed);
+      const utilization = gpu?.utilization ?? this.history.gpu.utilization.at(-1);
+      if (gpu && utilization !== undefined)
+        push(this.history.gpu.utilization, utilization);
       if (processes) {
         push(this.history.app.cpu, view.cpu);
         push(this.history.app.memory, view.memory);
@@ -532,7 +543,7 @@ class Sampler {
       history: {
         system: { cpu: [...this.history.system.cpu], memory: [...this.history.system.memory] },
         app: { cpu: [...this.history.app.cpu], memory: [...this.history.app.memory] },
-        gpu: { memory: [...this.history.gpu.memory] }
+        gpu: { memory: [...this.history.gpu.memory], utilization: [...this.history.gpu.utilization] }
       },
       warnings
     };

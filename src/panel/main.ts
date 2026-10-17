@@ -6,11 +6,14 @@ import { FAILURE_TEXT, POLL_MS, requestStop, startPolling, type PollFailure, typ
 import {
   COLORS,
   GROUP_LABELS,
+  PRESSURE_PERCENT,
   SERVER_ORIGIN,
+  executableName,
   formatBytes,
   formatPercent,
   formatUptime,
   jobDetail,
+  percentOf,
   platformName,
   processLabel,
   setLocale,
@@ -39,30 +42,39 @@ const live = el('div', 'live stale', 'Starting');
 const head = el('div', 'head');
 head.append(el('div', 'titles', '', [hostName, hostMeta]), live);
 
-const statCard = (label: string, color: string, format: (value: number) => string) => {
+/** A label, a big value and its history: a card of its own, or one half of the GPU card. */
+const gauge = (label: string, color: string, format: (value: number) => string, half = false) => {
   const value = el('span', 'big num', '–');
   const side = el('span', 'sub num');
-  const top = el('div', 'card-top', '', [el('span', 'label', label), el('span', 'grow'), side]);
-  const chart = mountChart({ color, height: 56, capacity: HISTORY_POINTS, format, intervalSeconds: INTERVAL_SECONDS });
+  const top = el('div', 'card-top', '', [el('span', half ? 'sub' : 'label', label), el('span', 'grow'), side]);
+  const chart = mountChart({ color, height: half ? 44 : 56, capacity: HISTORY_POINTS, format, intervalSeconds: INTERVAL_SECONDS });
   const sub = el('div', 'sub num');
-  const card = el('div', 'card', '', [top, value, chart.element, sub]);
-  return { card, value, side, sub, chart };
+  const element = el('div', half ? 'gauge' : 'card', '', [top, value, chart.element, sub]);
+  return { element, value, side, sub, chart };
 };
 
-const cpu = statCard('CPU', COLORS.cpu, formatPercent);
-const memory = statCard('Memory', COLORS.memory, formatBytes);
-const gpuCard = statCard('GPU', COLORS.gpu, formatBytes);
-gpuCard.card.classList.add('wide');
-gpuCard.card.hidden = true;
+const cpu = gauge('CPU', COLORS.cpu, formatPercent);
+const memory = gauge('Memory', COLORS.memory, formatBytes);
+
+// The GPU spans the grid: video memory and compute side by side, each with
+// its own history, then the cards and the processes holding the memory.
+const vram = gauge('Video memory', COLORS.gpu, formatBytes, true);
+const compute = gauge('Compute', COLORS.gpu, formatPercent, true);
+const gpuName = el('span', 'sub device');
 // One row per card, only when there is more than one to break down.
 const gpuLegend = el('div', 'legend');
 gpuLegend.hidden = true;
-gpuCard.card.append(gpuLegend);
 // The processes holding video memory, largest first, when any lists itself.
 const gpuProcList = el('div', 'legend');
 gpuProcList.hidden = true;
-gpuCard.card.append(gpuProcList);
-const grid = el('div', 'grid', '', [cpu.card, memory.card, gpuCard.card]);
+const gpuCard = el('div', 'card wide', '', [
+  el('div', 'card-top', '', [el('span', 'label', 'GPU'), el('span', 'grow'), gpuName]),
+  el('div', 'halves', '', [vram.element, compute.element]),
+  gpuLegend,
+  gpuProcList,
+]);
+gpuCard.hidden = true;
+const grid = el('div', 'grid', '', [cpu.element, memory.element, gpuCard]);
 
 const appValue = el('span', 'big num', '–');
 const appCpuValue = el('span', 'sub num');
@@ -326,6 +338,16 @@ function showStopError(): void {
   updateBanner();
 }
 
+/** Memory and video memory read alike: used, its share in the warning colour once nearly full, and what is free. */
+const showMemory = (target: ReturnType<typeof gauge>, used: number, total: number, history: readonly number[]): void => {
+  const share = percentOf(used, total);
+  target.value.textContent = formatBytes(used);
+  target.side.textContent = formatPercent(share);
+  target.side.classList.toggle('pressure', share >= PRESSURE_PERCENT);
+  target.sub.textContent = `of ${formatBytes(total)} · ${formatBytes(Math.max(0, total - used))} free`;
+  target.chart.update(history, total);
+};
+
 const render = (snapshot: Snapshot): void => {
   lastSnapshot = snapshot;
   const { system, app, gpu } = snapshot;
@@ -340,23 +362,20 @@ const render = (snapshot: Snapshot): void => {
   cpu.sub.textContent = system.load ? `Load ${system.load.map((value) => value.toFixed(2)).join(' · ')}` : 'All cores together';
   cpu.chart.update(snapshot.history.system.cpu, 100);
 
-  memory.value.textContent = formatBytes(system.memoryUsed);
-  memory.side.textContent = formatPercent((system.memoryUsed / Math.max(1, system.memoryTotal)) * 100);
-  memory.sub.textContent = `of ${formatBytes(system.memoryTotal)} · ${formatBytes(Math.max(0, system.memoryTotal - system.memoryUsed))} free`;
-  memory.chart.update(snapshot.history.system.memory, system.memoryTotal);
+  showMemory(memory, system.memoryUsed, system.memoryTotal, snapshot.history.system.memory);
 
   // No readable GPU: the card stays out of the grid without a note.
   if (gpu === null) {
-    gpuCard.card.hidden = true;
+    gpuCard.hidden = true;
   } else {
-    gpuCard.card.hidden = false;
-    gpuCard.value.textContent = formatBytes(gpu.memoryUsed);
-    gpuCard.side.textContent = formatPercent((gpu.memoryUsed / Math.max(1, gpu.memoryTotal)) * 100);
-    gpuCard.sub.textContent = gpu.utilization !== null
-      ? `of ${formatBytes(gpu.memoryTotal)} · ${formatPercent(gpu.utilization)} compute`
-      : `of ${formatBytes(gpu.memoryTotal)}`;
-    gpuCard.chart.update(snapshot.history.gpu.memory, gpu.memoryTotal);
-    if (gpu.devices.length > 1) {
+    gpuCard.hidden = false;
+    const multiCard = gpu.devices.length > 1;
+    gpuName.textContent = multiCard ? `${gpu.devices.length} cards` : gpu.devices[0]?.name ?? '';
+    showMemory(vram, gpu.memoryUsed, gpu.memoryTotal, snapshot.history.gpu.memory);
+    compute.value.textContent = formatPercent(gpu.utilization);
+    compute.sub.textContent = gpu.utilization === null ? 'Not reported by the driver' : multiCard ? 'The busiest card' : 'Of the card';
+    compute.chart.update(snapshot.history.gpu.utilization, 100);
+    if (multiCard) {
       gpuLegend.hidden = false;
       gpuLegend.replaceChildren(...gpu.devices.map((device) => {
         const swatch = el('span', 'swatch');
@@ -374,9 +393,20 @@ const render = (snapshot: Snapshot): void => {
     if (gpu.processes.length > 0) {
       gpuProcList.hidden = false;
       gpuProcList.replaceChildren(...gpu.processes.map((process) => {
-        const name = el('span', 'name muted', process.name === '' ? `process ${process.pid}` : process.name);
-        if (process.name !== '') name.append(el('span', 'pid', ` · ${process.pid}`));
-        return el('div', 'legend-row proc', '', [name, el('span', 'value num', formatBytes(process.memory))]);
+        // What OpenChamber started wears its group's dot and name; the rest is the machine's.
+        const name = el('span', 'name', executableName(process.name) || `process ${process.pid}`);
+        if (process.group !== null) {
+          const dot = el('span', 'dot');
+          dot.style.background = COLORS[process.group];
+          name.prepend(dot);
+          name.append(el('span', 'owner', GROUP_LABELS[process.group]));
+        }
+        const fill = el('span');
+        fill.style.width = `${Math.min(100, percentOf(process.memory, gpu.memoryTotal))}%`;
+        fill.style.background = COLORS.gpu;
+        const row = el('div', 'legend-row proc', '', [name, el('span', 'value num', formatBytes(process.memory)), el('div', 'share', '', [fill])]);
+        row.title = `${process.name || 'unnamed'} · pid ${process.pid}`;
+        return row;
       }));
     } else {
       gpuProcList.hidden = true;

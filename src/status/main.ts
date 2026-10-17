@@ -6,7 +6,7 @@ import { applyHostReady } from '@openchamber/sdk/ui';
 import { mountChart } from '../shared/chart.ts';
 import { FAILURE_TEXT, POLL_MS, startPolling } from '../shared/client.ts';
 import { el } from '../shared/dom.ts';
-import { COLORS, formatBytes, formatPercent, setLocale } from '../shared/format.ts';
+import { COLORS, PRESSURE_PERCENT, formatBytes, formatPercent, formatUsage, percentOf, setLocale } from '../shared/format.ts';
 import { HISTORY_POINTS, type Snapshot } from '../shared/snapshot.ts';
 import { BASE_STYLE, STATUS_STYLE } from '../shared/style.ts';
 
@@ -17,20 +17,29 @@ const style = document.createElement('style');
 style.textContent = BASE_STYLE + STATUS_STYLE;
 document.head.append(style);
 
-const meter = (color: string) => {
+/** A memory meter turns to the warning colour once it is nearly full. */
+const meter = (color: string, warns = false) => {
   const fill = el('span');
   fill.style.background = color;
   fill.style.width = '0%';
-  return { element: el('div', 'meter', '', [fill]), set: (share: number) => { fill.style.width = `${Math.min(100, Math.max(0, share))}%`; } };
+  return {
+    element: el('div', 'meter', '', [fill]),
+    set: (share: number) => {
+      fill.style.width = `${Math.min(100, Math.max(0, share))}%`;
+      if (warns) fill.style.background = share >= PRESSURE_PERCENT ? COLORS.pressure : color;
+    },
+  };
 };
 
 const appChart = mountChart({ color: COLORS.app, height: 18, capacity: HISTORY_POINTS, format: formatBytes, intervalSeconds: POLL_MS / 1000 });
 const appValue = el('span', 'value num', '–');
 const cpuMeter = meter(COLORS.cpu);
 const cpuValue = el('span', 'value num', '–');
-const memoryMeter = meter(COLORS.memory);
+const memoryMeter = meter(COLORS.memory, true);
 const memoryValue = el('span', 'value num', '–');
-const gpuMeter = meter(COLORS.gpu);
+// Two strips: video memory on top, compute underneath.
+const gpuMemoryMeter = meter(COLORS.gpu, true);
+const gpuComputeMeter = meter(COLORS.gpu);
 const gpuValue = el('span', 'value num', '–');
 const ports = el('div', 'ports');
 const serversValue = el('span', 'value num');
@@ -38,7 +47,7 @@ const serversValue = el('span', 'value num');
 const appLine = el('div', 'line', '', [el('span', 'what', 'OpenChamber'), appChart.element, appValue]);
 const cpuLine = el('div', 'line', '', [el('span', 'what', 'CPU'), cpuMeter.element, cpuValue]);
 const memoryLine = el('div', 'line', '', [el('span', 'what', 'Memory'), memoryMeter.element, memoryValue]);
-const gpuLine = el('div', 'line', '', [el('span', 'what', 'GPU'), gpuMeter.element, gpuValue]);
+const gpuLine = el('div', 'line', '', [el('span', 'what', 'GPU'), el('div', 'meters', '', [gpuMemoryMeter.element, gpuComputeMeter.element]), gpuValue]);
 const serversLine = el('div', 'line', '', [el('span', 'what', 'Dev servers'), ports, serversValue]);
 serversLine.hidden = true;
 const note = el('div', 'note', 'Reading…');
@@ -59,16 +68,20 @@ const render = (snapshot: Snapshot): void => {
   appChart.update(snapshot.history.app.memory, Math.max(app.memory, ...snapshot.history.app.memory) * 1.15);
   cpuMeter.set(system.cpu ?? 0);
   cpuValue.textContent = formatPercent(system.cpu);
-  memoryMeter.set((system.memoryUsed / Math.max(1, system.memoryTotal)) * 100);
-  memoryValue.textContent = `${formatBytes(system.memoryUsed)} / ${formatBytes(system.memoryTotal)}`;
+  memoryMeter.set(percentOf(system.memoryUsed, system.memoryTotal));
+  memoryValue.textContent = formatUsage(system.memoryUsed, system.memoryTotal);
   // No readable GPU: the line stays out, no note.
   const gpu = snapshot.gpu;
   if (gpu === null) {
     gpuLine.hidden = true;
   } else {
     gpuLine.hidden = false;
-    gpuMeter.set((gpu.memoryUsed / Math.max(1, gpu.memoryTotal)) * 100);
-    gpuValue.textContent = `${formatBytes(gpu.memoryUsed)} / ${formatBytes(gpu.memoryTotal)}`;
+    gpuMemoryMeter.set(percentOf(gpu.memoryUsed, gpu.memoryTotal));
+    // An empty strip would read as idle; an unreported compute share shows none.
+    gpuComputeMeter.element.hidden = gpu.utilization === null;
+    gpuComputeMeter.set(gpu.utilization ?? 0);
+    const memoryText = formatUsage(gpu.memoryUsed, gpu.memoryTotal);
+    gpuValue.textContent = gpu.utilization !== null ? `${memoryText} · ${formatPercent(gpu.utilization)}` : memoryText;
     const cards = gpu.devices.length > 1 ? 'GPUs' : 'GPU';
     gpuValue.title = gpu.utilization !== null
       ? `Video memory of the machine's NVIDIA ${cards} · ${formatPercent(gpu.utilization)} compute`

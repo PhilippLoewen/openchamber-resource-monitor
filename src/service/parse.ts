@@ -255,6 +255,9 @@ export const parseNvidiaSmi = (stdout: string): GpuDevice[] => {
   return devices;
 };
 
+/** A process holding video memory, before the sampler knows whose it is. */
+export type RawGpuProcess = Omit<GpuProcess, 'group'>;
+
 /**
  * `nvidia-smi --query-compute-apps=pid,process_name,used_memory
  * --format=csv,noheader,nounits`. Memory is MiB. Only processes with a
@@ -263,8 +266,8 @@ export const parseNvidiaSmi = (stdout: string): GpuDevice[] => {
  * on several cards is listed once per card and is summed here. Driver error
  * lines and blanks are skipped; no compute processes at all is `''`.
  */
-export const parseNvidiaSmiApps = (stdout: string): GpuProcess[] => {
-  const byPid = new Map<number, GpuProcess>();
+export const parseNvidiaSmiApps = (stdout: string): RawGpuProcess[] => {
+  const byPid = new Map<number, RawGpuProcess>();
   for (const line of stdout.split(/\r?\n/)) {
     const parts = line.split(', ');
     // pid, process_name…, used_memory

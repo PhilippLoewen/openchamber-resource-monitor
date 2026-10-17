@@ -1,16 +1,15 @@
 import { expect, test } from 'bun:test';
 
 import { Sampler } from './sampler.ts';
-import type { GpuSource } from './gpu.ts';
+import type { GpuReading, GpuSource } from './gpu.ts';
 import type { RawProcess } from './parse.ts';
 import type { ProcessSource } from './sources.ts';
-import type { Gpu } from '../shared/snapshot.ts';
 
 const MB = 1024 * 1024;
 
 const noGpu: GpuSource = { gpu: async () => null };
 
-const oneGpu: Gpu = {
+const oneGpu: GpuReading = {
   devices: [{ index: 0, name: 'NVIDIA GeForce RTX 5090', memoryTotal: 32 * 1024 * MB, memoryUsed: 12 * 1024 * MB, utilization: 42 }],
   memoryTotal: 32 * 1024 * MB,
   memoryUsed: 12 * 1024 * MB,
@@ -71,9 +70,65 @@ test('a GPU reading lands in the snapshot and in the memory history', async () =
   await sampler.sample();
   await new Promise((resolve) => setTimeout(resolve, 20));
   const snapshot = await sampler.sample();
-  expect(snapshot.gpu).toBe(oneGpu);
+  expect(snapshot.gpu).toMatchObject(oneGpu);
   // The first sample has no system CPU reading yet, so only the second lands in history.
   expect(snapshot.history.gpu.memory).toEqual([oneGpu.memoryUsed]);
+  expect(snapshot.history.gpu.utilization).toEqual([42]);
+});
+
+test('a missing compute reading repeats the last one, and none ever leaves the history empty', async () => {
+  const source: ProcessSource = {
+    list: async () => [{ pid: 100, ppid: 1, name: 'OpenChamber', memory: 300 * MB, cpuSeconds: 1 }],
+    commands: async () => new Map(),
+    ports: async () => new Map(),
+    memoryUsed: async () => 8 * 1024 * MB,
+    close: () => undefined,
+  };
+  let utilization: number | null = null;
+  const gpu: GpuSource = { gpu: async () => ({ ...oneGpu, utilization }) };
+  const sampler = new Sampler(source, 100, 999, gpu);
+  await sampler.sample();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const never = await sampler.sample();
+  expect(never.history.gpu.utilization).toEqual([]);
+
+  utilization = 42;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await sampler.sample();
+  utilization = null;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const gap = await sampler.sample();
+  // Compute keeps step with video memory, which also draws through the gap.
+  expect(gap.history.gpu.utilization).toEqual([42, 42]);
+});
+
+test('GPU processes started under OpenChamber carry their group', async () => {
+  const source: ProcessSource = {
+    list: async () => [
+      { pid: 100, ppid: 1, name: 'OpenChamber', memory: 300 * MB, cpuSeconds: 1 },
+      { pid: 200, ppid: 100, name: 'opencode', memory: 200 * MB, cpuSeconds: 1 },
+      { pid: 300, ppid: 200, name: 'python3', memory: 50 * MB, cpuSeconds: 1 },
+    ],
+    commands: async () => new Map([[200, 'opencode serve --port 4096']]),
+    ports: async () => new Map(),
+    memoryUsed: async () => 8 * 1024 * MB,
+    close: () => undefined,
+  };
+  const gpu: GpuSource = {
+    gpu: async () => ({
+      ...oneGpu,
+      processes: [
+        { pid: 300, name: 'python3', memory: 6 * 1024 * MB },
+        { pid: 7000, name: '/usr/bin/ninfer-serve', memory: 2 * 1024 * MB },
+      ],
+    }),
+  };
+  const sampler = new Sampler(source, 100, 999, gpu);
+  const snapshot = await sampler.sample();
+  expect(snapshot.gpu?.processes).toEqual([
+    { pid: 300, name: 'python3', memory: 6 * 1024 * MB, group: 'opencode' },
+    { pid: 7000, name: '/usr/bin/ninfer-serve', memory: 2 * 1024 * MB, group: null },
+  ]);
 });
 
 test('a failed GPU read keeps the last reading', async () => {
@@ -95,19 +150,19 @@ test('a failed GPU read keeps the last reading', async () => {
   await sampler.sample();
   await new Promise((resolve) => setTimeout(resolve, 20));
   const good = await sampler.sample();
-  expect(good.gpu).toBe(oneGpu);
+  expect(good.gpu).toMatchObject(oneGpu);
 
   fail = true;
   await new Promise((resolve) => setTimeout(resolve, 20));
   const failed = await sampler.sample();
   // The card keeps the last value, and the history stays aligned with the
   // system's, which keeps drawing, so the chart never shifts.
-  expect(failed.gpu).toBe(oneGpu);
+  expect(failed.gpu).toMatchObject(oneGpu);
   expect(failed.history.gpu.memory.length).toBe(failed.history.system.memory.length);
 
   fail = false;
   await new Promise((resolve) => setTimeout(resolve, 20));
   const recovered = await sampler.sample();
-  expect(recovered.gpu).toBe(oneGpu);
+  expect(recovered.gpu).toMatchObject(oneGpu);
   expect(recovered.history.gpu.memory).toHaveLength(failed.history.gpu.memory.length + 1);
 });

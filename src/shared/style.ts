@@ -51,10 +51,19 @@ export const PANEL_STYLE = `
   .legend-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto auto; align-items: center; gap: 8px; }
   .legend-row .swatch { width: 8px; height: 8px; border-radius: 2px; }
   .legend-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .legend-row .pid { color: color-mix(in srgb, var(--oc-muted) 60%, transparent); font: 11px var(--oc-mono); }
   .legend-row .value { text-align: right; min-width: 56px; }
-  /* A process row: no swatch, one value instead of two. */
-  .legend-row.proc { grid-template-columns: minmax(0, 1fr) auto; }
+  /* A process row: no swatch, one value instead of two, and its share of the card's memory underneath. */
+  .legend-row.proc { grid-template-columns: minmax(0, 1fr) auto; row-gap: 3px; }
+  .legend-row.proc .dot { display: inline-block; margin-right: 6px; vertical-align: 1px; }
+  .legend-row.proc .owner { margin-left: 6px; color: var(--oc-muted); font-size: 11px; }
+  .share { grid-column: 1 / -1; height: 3px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--oc-fg) 8%, transparent); }
+  .share > span { display: block; height: 100%; border-radius: 2px; transition: width .4s ease; }
+  /* The GPU card spans the grid; its two gauges sit side by side and stack when narrow. */
+  .card.wide { grid-column: 1 / -1; }
+  .halves { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 16px; }
+  .gauge { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  .device { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pressure { color: var(--oc-warning-text, var(--oc-warning)); font-weight: 600; }
   .section { display: flex; flex-direction: column; gap: 6px; }
   .section-head { display: flex; align-items: baseline; gap: 8px; padding: 0 2px; }
   .section-head .grow { flex: 1; }
@@ -129,6 +138,10 @@ export const STATUS_STYLE = `
   .line .value { text-align: right; white-space: nowrap; }
   .meter { position: relative; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--oc-fg) 8%, transparent); overflow: hidden; }
   .meter > span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; transition: width .4s ease; }
+  /* Video memory and compute share the height of one meter. */
+  .meters { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .meters > .meter { height: 3px; }
+  .meters > .meter + .meter > span { opacity: .55; }
   .ports { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
   .note { color: var(--oc-muted); }
   .note.error { color: var(--oc-error-text, var(--oc-fg)); }

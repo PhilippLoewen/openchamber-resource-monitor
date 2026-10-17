@@ -2,13 +2,13 @@
 // short history the charts draw.
 import os from 'node:os';
 
-import type { GpuSource } from './gpu.ts';
+import type { GpuReading, GpuSource } from './gpu.ts';
 import type { RawProcess } from './parse.ts';
 import type { ProcessSource } from './sources.ts';
 import { stopProcesses } from './kill.ts';
 import { planStop, type StopTarget } from './stop.ts';
-import { buildTreeView, collectTree, isOpenCodeName, type TreeView } from './tree.ts';
-import { HISTORY_POINTS, type Gpu, type Percent, type Snapshot, type SystemStats, type Warning } from '../shared/snapshot.ts';
+import { buildTreeView, collectTree, groupResolver, isOpenCodeName, type TreeView } from './tree.ts';
+import { HISTORY_POINTS, type Gpu, type GroupId, type Percent, type Snapshot, type SystemStats, type Warning } from '../shared/snapshot.ts';
 
 export const SAMPLE_INTERVAL_MS = 2_000;
 /** Listening ports change rarely and cost the most to read, so every other sample. */
@@ -39,11 +39,13 @@ export class Sampler {
   /** The last tree read that worked, shown again while the process list can't be read. */
   private lastView: TreeView | null = null;
   /** The last GPU reading that worked, shown again while the driver answers nothing. */
-  private lastGpu: Gpu | null = null;
+  private lastGpu: GpuReading | null = null;
+  /** Which part of OpenChamber each tree member belongs to, from the last tree read that worked. */
+  private owners = new Map<number, GroupId>();
   private history = {
     system: { cpu: [] as number[], memory: [] as number[] },
     app: { cpu: [] as number[], memory: [] as number[] },
-    gpu: { memory: [] as number[] },
+    gpu: { memory: [] as number[], utilization: [] as number[] },
   };
 
   constructor(
@@ -61,7 +63,8 @@ export class Sampler {
     this.samples = 0;
     this.lastView = null;
     this.lastGpu = null;
-    this.history = { system: { cpu: [], memory: [] }, app: { cpu: [], memory: [] }, gpu: { memory: [] } };
+    this.owners.clear();
+    this.history = { system: { cpu: [], memory: [] }, app: { cpu: [], memory: [] }, gpu: { memory: [], utilization: [] } };
   }
 
   /** The machine's CPU as a share of all cores. */
@@ -163,12 +166,12 @@ export class Sampler {
       memoryUsed = os.totalmem() - os.freemem();
     }
 
-    let gpu = this.lastGpu;
+    let reading = this.lastGpu;
     try {
-      const reading = await this.gpuSource.gpu();
-      if (reading !== null) {
-        gpu = reading;
-        this.lastGpu = reading;
+      const next = await this.gpuSource.gpu();
+      if (next !== null) {
+        reading = next;
+        this.lastGpu = next;
       }
     } catch {
       // A failed read is not "no GPU": the last reading stays on the card.
@@ -193,6 +196,8 @@ export class Sampler {
       if (this.portsWarning) warnings.push('ports-unavailable');
       view = buildTreeView({ members, processes, rootPid: this.rootPid, selfPid: this.selfPid, cpu, commands, ports });
       this.lastView = view;
+      const groupOf = groupResolver(members, commands);
+      this.owners = new Map([...members.values()].map((member) => [member.process.pid, groupOf(member)]));
     } else {
       // A failed read is not "OpenChamber uses nothing": keep the last view and
       // the previous CPU times, so neither the chart nor the next reading drops to zero.
@@ -215,11 +220,19 @@ export class Sampler {
       uptimeSeconds: os.uptime(),
     };
 
+    const gpu: Gpu | null = reading && {
+      ...reading,
+      processes: reading.processes.map((process) => ({ ...process, group: this.owners.get(process.pid) ?? null })),
+    };
+
     // Points without a CPU reading yet would draw a false zero.
     if (systemCpu !== null) {
       push(this.history.system.cpu, systemCpu);
       push(this.history.system.memory, memoryUsed);
       if (gpu) push(this.history.gpu.memory, gpu.memoryUsed);
+      // An unreported compute reading repeats the last one, so compute keeps step with memory.
+      const utilization = gpu?.utilization ?? this.history.gpu.utilization.at(-1);
+      if (gpu && utilization !== undefined) push(this.history.gpu.utilization, utilization);
       if (processes) {
         push(this.history.app.cpu, view.cpu);
         push(this.history.app.memory, view.memory);
@@ -237,7 +250,7 @@ export class Sampler {
       history: {
         system: { cpu: [...this.history.system.cpu], memory: [...this.history.system.memory] },
         app: { cpu: [...this.history.app.cpu], memory: [...this.history.app.memory] },
-        gpu: { memory: [...this.history.gpu.memory] },
+        gpu: { memory: [...this.history.gpu.memory], utilization: [...this.history.gpu.utilization] },
       },
       warnings,
     };

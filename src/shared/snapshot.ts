@@ -90,6 +90,8 @@ export interface GpuProcess {
   name: string;
   /** Video memory held, in bytes. */
   memory: number;
+  /** The part of OpenChamber that started it; `null` when it runs outside OpenChamber. */
+  group: GroupId | null;
 }
 
 /** The machine's NVIDIA GPUs, summed for the charts. */
@@ -154,7 +156,8 @@ export interface Snapshot {
   history: {
     system: Series;
     app: Series;
-    gpu: { memory: number[] };
+    /** A sample whose card reported no compute repeats the last reading; empty until one arrives. */
+    gpu: { memory: number[]; utilization: Percent[] };
   };
   warnings: Warning[];
 }

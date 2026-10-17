@@ -24,6 +24,14 @@ export const formatBytes = (bytes: number): string => {
   return `${number(value, digits)} ${units[unit]}`;
 };
 
+/** `30.4 / 31.8 GB`: a unit both sides share is said once. */
+export const formatUsage = (used: number, total: number): string => {
+  const usedText = formatBytes(used);
+  const totalText = formatBytes(total);
+  const [usedNumber, usedUnit] = usedText.split(' ');
+  return `${usedUnit === totalText.split(' ')[1] ? usedNumber : usedText} / ${totalText}`;
+};
+
 export const formatPercent = (value: number | null): string => {
   if (value === null) return '–';
   if (value > 0 && value < 0.1) return '<0.1%';
@@ -103,6 +111,9 @@ export const jobDetail = (job: { name: string; title: string; command: string; p
   return join(job.ports.map((port) => `:${port}`).join(' '), job.count > 1 ? `${job.count} processes` : '', repeatsTitle ? '' : args);
 };
 
+/** The file name of an executable path: `/usr/bin/ninfer-serve` reads `ninfer-serve`. */
+export const executableName = (path: string): string => path.replace(/^.*[\\/]/, '').replace(/\.exe$/i, '');
+
 export const platformName = (platform: string): string => {
   if (platform === 'darwin') return 'macOS';
   if (platform === 'win32') return 'Windows';
@@ -123,14 +134,22 @@ export const SERVER_ORIGIN: Record<GroupId, string> = {
   terminals: 'Terminal',
 };
 
-// The machine's series use status colours, which differ in every theme.
+// The machine's series use status colours, which differ in every theme; the
+// GPU mixes two of them, so the warning colour is left to mean "nearly full".
 // OpenChamber's parts are shades of the theme's primary colour, so the
 // footprint reads as one thing split in three.
 export const COLORS = {
   cpu: 'var(--oc-info)',
   memory: 'var(--oc-success)',
-  gpu: 'var(--oc-warning)',
+  gpu: 'color-mix(in srgb, var(--oc-info) 55%, var(--oc-error))',
+  pressure: 'var(--oc-warning)',
   app: 'var(--oc-primary)',
   opencode: 'color-mix(in srgb, var(--oc-primary) 50%, var(--oc-fg))',
   terminals: 'var(--oc-muted)',
 } as const;
+
+/** From this share on, memory or video memory reads as nearly full. */
+export const PRESSURE_PERCENT = 90;
+
+/** `used` as a percent of `total`; a total of 0 does not divide by zero. */
+export const percentOf = (used: number, total: number): number => (used / Math.max(1, total)) * 100;

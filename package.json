@@ -1,7 +1,7 @@
 {
   "name": "openchamber-resource-monitor",
   "version": "1.6.0",
-  "description": "CPU and memory of your machine, its NVIDIA GPU memory and the processes holding it, of OpenChamber and OpenCode with everything they started, and of the dev servers running under them",
+  "description": "CPU and memory of your machine, its NVIDIA GPU memory and compute load and the processes holding the memory, of OpenChamber and OpenCode with everything they started, and of the dev servers running under them",
   "private": true,
   "type": "module",
   "license": "MIT",
