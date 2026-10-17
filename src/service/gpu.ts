@@ -1,9 +1,9 @@
 // The machine's NVIDIA GPUs, read from nvidia-smi on every sample. A missing
 // binary is remembered so we stop asking; a driver failure or an empty answer
 // is not, so the source recovers the moment the driver does.
-import { parseNvidiaSmi, parseNvidiaSmiApps } from './parse.ts';
+import { parseNvidiaSmi, parseNvidiaSmiApps, type RawGpuProcess } from './parse.ts';
 import { run } from './sources.ts';
-import type { Gpu, GpuDevice, GpuProcess } from '../shared/snapshot.ts';
+import type { Gpu, GpuDevice } from '../shared/snapshot.ts';
 
 const QUERY = '--query-gpu=index,name,memory.total,memory.used,memory.free,utilization.gpu';
 /** Processes with a compute context and how much video memory each holds. */
@@ -13,12 +13,15 @@ const FORMAT = '--format=csv,noheader,nounits';
 /** How many of the biggest holders the card lists. */
 const MAX_GPU_PROCESSES = 5;
 
+/** A reading as the driver gives it; the sampler adds which processes are OpenChamber's. */
+export type GpuReading = Omit<Gpu, 'processes'> & { processes: RawGpuProcess[] };
+
 export interface GpuSource {
   /** The machine's GPUs; `null` when there is none we can read. */
-  gpu(): Promise<Gpu | null>;
+  gpu(): Promise<GpuReading | null>;
 }
 
-const topProcesses = (processes: GpuProcess[]): GpuProcess[] =>
+const topProcesses = (processes: RawGpuProcess[]): RawGpuProcess[] =>
   [...processes].sort((a, b) => b.memory - a.memory).slice(0, MAX_GPU_PROCESSES);
 
 export const createGpuSource = (): GpuSource => {
@@ -38,7 +41,7 @@ export const createGpuSource = (): GpuSource => {
       if (devices.length === 0) return null;
       // The card's own numbers stand on their own: a transient failure of the
       // second read leaves this sample without a process list and is retried.
-      let processes: GpuProcess[];
+      let processes: RawGpuProcess[];
       try {
         processes = parseNvidiaSmiApps(await run('nvidia-smi', [APPS_QUERY, FORMAT]));
       } catch {

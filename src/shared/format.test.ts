@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { ProcessRow } from './snapshot.ts';
-import { commandArguments, formatBytes, formatPercent, jobDetail, processLabel } from './format.ts';
+import { commandArguments, executableName, formatBytes, formatPercent, formatUsage, jobDetail, processLabel } from './format.ts';
 
 describe('commandArguments', () => {
   test('drops the executable path the row already names', () => {
@@ -52,6 +52,15 @@ describe('jobDetail', () => {
   });
 });
 
+describe('executableName', () => {
+  test('the file name of a path, without .exe', () => {
+    expect(executableName('/usr/bin/ninfer-serve')).toBe('ninfer-serve');
+    expect(executableName('C:\\Program Files\\Ollama\\ollama.exe')).toBe('ollama');
+    expect(executableName('python3.12')).toBe('python3.12');
+    expect(executableName('')).toBe('');
+  });
+});
+
 describe('formatting', () => {
   test('bytes and percents', () => {
     expect(formatBytes(512)).toBe('512 B');
@@ -62,5 +71,10 @@ describe('formatting', () => {
     expect(formatPercent(4.25)).toBe('4.3%');
     expect(formatPercent(44.4)).toBe('44%');
     expect(formatPercent(250)).toBe('250%');
+  });
+
+  test('used of total names a shared unit once', () => {
+    expect(formatUsage(30.4 * 1024 ** 3, 31.8 * 1024 ** 3)).toBe('30.4 / 31.8 GB');
+    expect(formatUsage(700 * 1024 ** 2, 31.8 * 1024 ** 3)).toBe('700 MB / 31.8 GB');
   });
 });
