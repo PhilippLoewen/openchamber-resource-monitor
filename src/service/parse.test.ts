@@ -7,6 +7,7 @@ import {
   parseLsofListen,
   parseMeminfoUsed,
   parseNvidiaSmi,
+  parseNvidiaSmiApps,
   parseNetstatListen,
   parseProcNetTcp,
   parsePsCommands,
@@ -153,5 +154,37 @@ describe('NVIDIA', () => {
     ].join('\n'));
     expect(devices).toHaveLength(1);
     expect(devices[0]).toMatchObject({ index: 0, name: 'NVIDIA GeForce RTX 5090' });
+  });
+
+  test('compute apps: one line per process, memory in bytes', () => {
+    const processes = parseNvidiaSmiApps('12345, python3, 512\n');
+    expect(processes).toEqual([{ pid: 12345, name: 'python3', memory: 512 * MiB }]);
+  });
+
+  test('compute apps: no processes is an empty list', () => {
+    expect(parseNvidiaSmiApps('')).toEqual([]);
+    expect(parseNvidiaSmiApps('\n')).toEqual([]);
+  });
+
+  test('compute apps: a comma inside a name stays in the name', () => {
+    const processes = parseNvidiaSmiApps('123, some, weird, name, 10\n');
+    expect(processes).toEqual([{ pid: 123, name: 'some, weird, name', memory: 10 * MiB }]);
+  });
+
+  test('compute apps: the same process on several cards is summed once', () => {
+    const processes = parseNvidiaSmiApps('123, python3, 512\n123, python3, 256\n');
+    expect(processes).toEqual([{ pid: 123, name: 'python3', memory: 768 * MiB }]);
+  });
+
+  test('compute apps: driver errors and garbage lines are skipped', () => {
+    const processes = parseNvidiaSmiApps([
+      'NVIDIA-SMI has failed because it could not communicate with the NVIDIA driver.',
+      'not an app line',
+      '12345, python3, 512',
+      '12346, python3, [N/A]',
+      'not-a-pid, python3, 128',
+      '',
+    ].join('\n'));
+    expect(processes).toEqual([{ pid: 12345, name: 'python3', memory: 512 * MiB }]);
   });
 });

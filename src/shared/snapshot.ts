@@ -83,6 +83,15 @@ export interface GpuDevice {
   utilization: Percent | null;
 }
 
+/** A process holding video memory, as `nvidia-smi` reports it. */
+export interface GpuProcess {
+  pid: number;
+  /** The process name as reported; empty when the driver would not tell. */
+  name: string;
+  /** Video memory held, in bytes. */
+  memory: number;
+}
+
 /** The machine's NVIDIA GPUs, summed for the charts. */
 export interface Gpu {
   devices: GpuDevice[];
@@ -91,6 +100,8 @@ export interface Gpu {
   memoryUsed: number;
   /** The busiest card's compute utilisation; `null` when none reports one. */
   utilization: Percent | null;
+  /** The processes holding video memory, largest first, at most five. */
+  processes: GpuProcess[];
 }
 
 export interface Series {

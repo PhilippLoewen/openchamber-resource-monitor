@@ -57,6 +57,10 @@ gpuCard.card.hidden = true;
 const gpuLegend = el('div', 'legend');
 gpuLegend.hidden = true;
 gpuCard.card.append(gpuLegend);
+// The processes holding video memory, largest first, when any lists itself.
+const gpuProcList = el('div', 'legend');
+gpuProcList.hidden = true;
+gpuCard.card.append(gpuProcList);
 const grid = el('div', 'grid', '', [cpu.card, memory.card, gpuCard.card]);
 
 const appValue = el('span', 'big num', '–');
@@ -365,6 +369,17 @@ const render = (snapshot: Snapshot): void => {
       }));
     } else {
       gpuLegend.hidden = true;
+    }
+    if (gpu.processes.length > 0) {
+      gpuProcList.hidden = false;
+      gpuProcList.replaceChildren(...gpu.processes.map((process) =>
+        el('div', 'legend-row proc', '', [
+          el('span', 'name muted', process.name === '' ? `process ${process.pid}` : process.name),
+          el('span', 'value num', formatBytes(process.memory)),
+        ]),
+      ));
+    } else {
+      gpuProcList.hidden = true;
     }
   }
 

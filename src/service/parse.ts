@@ -1,5 +1,5 @@
 // Pure readers for what each OS prints. No I/O here, so every format has a test.
-import type { GpuDevice } from '../shared/snapshot.ts';
+import type { GpuDevice, GpuProcess } from '../shared/snapshot.ts';
 
 /** One process as the OS lists it, before we know whether it is ours. */
 export interface RawProcess {
@@ -253,4 +253,29 @@ export const parseNvidiaSmi = (stdout: string): GpuDevice[] => {
     });
   }
   return devices;
+};
+
+/**
+ * `nvidia-smi --query-compute-apps=pid,process_name,used_memory
+ * --format=csv,noheader,nounits`. Memory is MiB. Only processes with a
+ * compute context are listed; the name is second but may hold a comma, so
+ * the pid and the trailing number anchor the line. A process with contexts
+ * on several cards is listed once per card and is summed here. Driver error
+ * lines and blanks are skipped; no compute processes at all is `''`.
+ */
+export const parseNvidiaSmiApps = (stdout: string): GpuProcess[] => {
+  const byPid = new Map<number, GpuProcess>();
+  for (const line of stdout.split(/\r?\n/)) {
+    const parts = line.split(', ');
+    // pid, process_name…, used_memory
+    if (parts.length < 3) continue;
+    const pid = toInt(parts[0]);
+    const memory = toInt(parts[parts.length - 1]);
+    if (!Number.isFinite(pid) || !Number.isFinite(memory)) continue;
+    const name = parts.slice(1, parts.length - 1).join(', ').trim();
+    const existing = byPid.get(pid);
+    if (existing) existing.memory += memory * 1024 * 1024;
+    else byPid.set(pid, { pid, name, memory: memory * 1024 * 1024 });
+  }
+  return [...byPid.values()];
 };

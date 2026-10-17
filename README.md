@@ -1,6 +1,6 @@
 # Resource Monitor for OpenChamber
 
-See what your machine is doing and how much of it OpenChamber takes: CPU and memory for the whole system, for OpenChamber and OpenCode with everything they started, and for the dev servers running under them; on machines with NVIDIA GPUs, the cards' video memory and compute load as well.
+See what your machine is doing and how much of it OpenChamber takes: CPU and memory for the whole system, for OpenChamber and OpenCode with everything they started, and for the dev servers running under them; on machines with NVIDIA GPUs, the cards' video memory and compute load as well, and the processes holding it.
 
 The rail panel has live CPU, memory and, where an NVIDIA GPU is present, video memory charts and OpenChamber's footprint split into the app, OpenCode, and the built-in terminal. What an agent or the terminal started is shown as jobs: one row per command (`bun run dev`, `claude`) with the CPU, memory and ports of everything under it, folded by default; unfold one to see the processes in it worth a look. Dev servers are listed with their ports, who started them, and what they cost. A short readout in the chat's Work Status panel shows the same numbers at a glance.
 
@@ -25,7 +25,7 @@ When the connected OpenChamber runs on another machine, the monitor shows that m
 - Process CPU counts 100% per core, as Activity Monitor and `top` do, so a process keeping two cores busy reads 200%. The CPU card at the top is the whole machine, all cores together.
 - Memory is resident memory. Pages several processes share, such as Electron's, count in each of them, so the app's total runs a little high.
 - System memory in use is counted the way the OS's own monitor does: app memory, wired and compressed on macOS, total minus available on Linux, used physical memory on Windows.
-- Video memory is what the NVIDIA driver reports as in use, summed over all of the machine's cards; the compute share is the busiest card's. Which processes hold the memory is not shown.
+- Video memory is what the NVIDIA driver reports as in use, summed over all of the machine's cards; the compute share is the busiest card's. The card lists up to five processes holding video memory, biggest first. Only processes with a GPU context are listed, so memory held by the display server for example counts in the total but not in the list; when no process lists itself, the card has no process rows.
 
 ## Where the numbers come from
 
@@ -35,7 +35,7 @@ When the connected OpenChamber runs on another machine, the monitor shows that m
 | Linux | `/proc` | `/proc/net/tcp` and each process's sockets | `/proc/meminfo` | `nvidia-smi` |
 | Windows | one PowerShell kept running (`Get-CimInstance Win32_Process`) | `netstat -ano` | Node's `os` | `nvidia-smi` |
 
-Machines without an NVIDIA GPU, or whose driver does not answer, show no GPU card or line at all.
+Machines without an NVIDIA GPU, or whose driver does not answer, show no GPU card or line at all. When nothing with a GPU context is running, the card simply has no process rows; a failed read of the process list keeps the card's own numbers and is asked again next sample.
 
 Sampling runs every 2 seconds while the panel or the Work Status section is on screen. Twenty seconds after the last view it stops, and so does the PowerShell helper on Windows.
 

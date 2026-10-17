@@ -50,6 +50,8 @@ export const PANEL_STYLE = `
   .legend-row .swatch { width: 8px; height: 8px; border-radius: 2px; }
   .legend-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .legend-row .value { text-align: right; min-width: 56px; }
+  /* A process row: no swatch, one value instead of two. */
+  .legend-row.proc { grid-template-columns: minmax(0, 1fr) auto; }
   .section { display: flex; flex-direction: column; gap: 6px; }
   .section-head { display: flex; align-items: baseline; gap: 8px; padding: 0 2px; }
   .section-head .grow { flex: 1; }

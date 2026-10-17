@@ -751,6 +751,25 @@ var parseNvidiaSmi = (stdout) => {
   }
   return devices;
 };
+var parseNvidiaSmiApps = (stdout) => {
+  const byPid = new Map;
+  for (const line of stdout.split(/\r?\n/)) {
+    const parts = line.split(", ");
+    if (parts.length < 3)
+      continue;
+    const pid = toInt(parts[0]);
+    const memory = toInt(parts[parts.length - 1]);
+    if (!Number.isFinite(pid) || !Number.isFinite(memory))
+      continue;
+    const name = parts.slice(1, parts.length - 1).join(", ").trim();
+    const existing = byPid.get(pid);
+    if (existing)
+      existing.memory += memory * 1024 * 1024;
+    else
+      byPid.set(pid, { pid, name, memory: memory * 1024 * 1024 });
+  }
+  return [...byPid.values()];
+};
 
 // src/service/sources.ts
 import { execFile as execFile2, spawn } from "node:child_process";
@@ -990,7 +1009,10 @@ var createProcessSource = () => {
 
 // src/service/gpu.ts
 var QUERY = "--query-gpu=index,name,memory.total,memory.used,memory.free,utilization.gpu";
+var APPS_QUERY = "--query-compute-apps=pid,process_name,used_memory";
 var FORMAT = "--format=csv,noheader,nounits";
+var MAX_GPU_PROCESSES = 5;
+var topProcesses = (processes) => [...processes].sort((a, b) => b.memory - a.memory).slice(0, MAX_GPU_PROCESSES);
 var createGpuSource = () => {
   let binaryMissing = false;
   return {
@@ -1007,6 +1029,12 @@ var createGpuSource = () => {
       }
       if (devices.length === 0)
         return null;
+      let processes;
+      try {
+        processes = parseNvidiaSmiApps(await run("nvidia-smi", [APPS_QUERY, FORMAT]));
+      } catch {
+        processes = [];
+      }
       return {
         devices,
         memoryTotal: devices.reduce((sum, device) => sum + device.memoryTotal, 0),
@@ -1015,7 +1043,8 @@ var createGpuSource = () => {
           if (device.utilization === null)
             return busiest;
           return busiest === null ? device.utilization : Math.max(busiest, device.utilization);
-        }, null)
+        }, null),
+        processes: topProcesses(processes)
       };
     }
   };

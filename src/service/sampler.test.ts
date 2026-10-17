@@ -15,6 +15,7 @@ const oneGpu: Gpu = {
   memoryTotal: 32 * 1024 * MB,
   memoryUsed: 12 * 1024 * MB,
   utilization: 42,
+  processes: [{ pid: 4242, name: 'python3', memory: 8 * 1024 * MB }],
 };
 
 test('a failed process read keeps the last OpenChamber numbers instead of zeros', async () => {
