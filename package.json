@@ -1,6 +1,6 @@
 {
   "name": "openchamber-resource-monitor",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "CPU and memory of your machine, its NVIDIA GPU memory and compute load and the processes holding the memory, of OpenChamber and OpenCode with everything they started, and of the dev servers running under them",
   "private": true,
   "type": "module",
@@ -47,6 +47,7 @@
   "devDependencies": {
     "@openchamber/sdk": "^2.3.3",
     "@types/bun": "^1.4.2",
+    "happy-dom": "^21.0.3",
     "typescript": "^5.9.2"
   }
 }

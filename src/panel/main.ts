@@ -374,7 +374,8 @@ const render = (snapshot: Snapshot): void => {
     showMemory(vram, gpu.memoryUsed, gpu.memoryTotal, snapshot.history.gpu.memory);
     compute.value.textContent = formatPercent(gpu.utilization);
     compute.sub.textContent = gpu.utilization === null ? 'Not reported by the driver' : multiCard ? 'The busiest card' : 'Of the card';
-    compute.chart.update(snapshot.history.gpu.utilization, 100);
+    // A service kept alive across an update may not report compute history yet.
+    compute.chart.update(snapshot.history.gpu.utilization ?? [], 100);
     if (multiCard) {
       gpuLegend.hidden = false;
       gpuLegend.replaceChildren(...gpu.devices.map((device) => {
@@ -390,9 +391,10 @@ const render = (snapshot: Snapshot): void => {
     } else {
       gpuLegend.hidden = true;
     }
-    if (gpu.processes.length > 0) {
+    const gpuProcesses = gpu.processes ?? [];
+    if (gpuProcesses.length > 0) {
       gpuProcList.hidden = false;
-      gpuProcList.replaceChildren(...gpu.processes.map((process) => {
+      gpuProcList.replaceChildren(...gpuProcesses.map((process) => {
         // What OpenChamber started wears its group's dot and name; the rest is the machine's.
         const name = el('span', 'name', executableName(process.name) || `process ${process.pid}`);
         if (process.group !== null) {

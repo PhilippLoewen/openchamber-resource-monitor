@@ -6,7 +6,7 @@ import type { Snapshot } from './snapshot.ts';
 
 export const POLL_MS = 2_000;
 
-export type PollFailure = 'needs-approval' | 'paused' | 'service-failed' | 'unreachable' | 'bad-answer';
+export type PollFailure = 'needs-approval' | 'paused' | 'service-failed' | 'unreachable' | 'bad-answer' | 'render-failed';
 
 export const FAILURE_TEXT: Record<PollFailure, string> = {
   'needs-approval': 'Allow the local service for Resource Monitor in Settings → Extensions.',
@@ -14,12 +14,13 @@ export const FAILURE_TEXT: Record<PollFailure, string> = {
   'service-failed': 'The monitoring service stopped. It restarts on the next refresh.',
   unreachable: 'Could not reach the monitoring service.',
   'bad-answer': 'The monitoring service answered with something unexpected.',
+  'render-failed': 'The monitoring data could not be displayed.',
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
-// The panel and the service ship in one package, so a light shape check is
-// enough to catch a half-written answer.
+// Check the common envelope; a service kept alive across an update can omit
+// newer fields, which the views handle where they use them.
 const isSnapshot = (value: unknown): value is Snapshot => isRecord(value)
   && typeof value.at === 'number'
   && isRecord(value.system)
@@ -69,8 +70,14 @@ export const startPolling = (
       } catch {
         body = null;
       }
-      if (result.status === 200 && isSnapshot(body)) onSnapshot(body);
-      else onFailure(result.status === 200 ? 'bad-answer' : 'service-failed');
+      if (result.status === 200 && isSnapshot(body)) {
+        try {
+          onSnapshot(body);
+        } catch (error) {
+          console.error('Resource Monitor could not render the snapshot:', error);
+          onFailure('render-failed');
+        }
+      } else onFailure(result.status === 200 ? 'bad-answer' : 'service-failed');
     } catch (error) {
       onFailure(failureOf(error));
     } finally {
