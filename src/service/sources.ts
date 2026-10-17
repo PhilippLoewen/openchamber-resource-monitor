@@ -30,7 +30,7 @@ export interface ProcessSource {
   close(): void;
 }
 
-const run = (file: string, args: string[], okExitCodes: number[] = [0]): Promise<string> => new Promise((resolve, reject) => {
+export const run = (file: string, args: string[], okExitCodes: number[] = [0]): Promise<string> => new Promise((resolve, reject) => {
   execFile(file, args, { timeout: 10_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout) => {
     const code = error && 'code' in error && typeof error.code === 'number' ? error.code : error ? -1 : 0;
     if (!error || okExitCodes.includes(code)) resolve(stdout);

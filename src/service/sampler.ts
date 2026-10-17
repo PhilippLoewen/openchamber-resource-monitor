@@ -2,12 +2,13 @@
 // short history the charts draw.
 import os from 'node:os';
 
+import type { GpuSource } from './gpu.ts';
 import type { RawProcess } from './parse.ts';
 import type { ProcessSource } from './sources.ts';
 import { stopProcesses } from './kill.ts';
 import { planStop, type StopTarget } from './stop.ts';
 import { buildTreeView, collectTree, isOpenCodeName, type TreeView } from './tree.ts';
-import { HISTORY_POINTS, type Percent, type Snapshot, type SystemStats, type Warning } from '../shared/snapshot.ts';
+import { HISTORY_POINTS, type Gpu, type Percent, type Snapshot, type SystemStats, type Warning } from '../shared/snapshot.ts';
 
 export const SAMPLE_INTERVAL_MS = 2_000;
 /** Listening ports change rarely and cost the most to read, so every other sample. */
@@ -37,12 +38,19 @@ export class Sampler {
   private samples = 0;
   /** The last tree read that worked, shown again while the process list can't be read. */
   private lastView: TreeView | null = null;
-  private history = { system: { cpu: [] as number[], memory: [] as number[] }, app: { cpu: [] as number[], memory: [] as number[] } };
+  /** The last GPU reading that worked, shown again while the driver answers nothing. */
+  private lastGpu: Gpu | null = null;
+  private history = {
+    system: { cpu: [] as number[], memory: [] as number[] },
+    app: { cpu: [] as number[], memory: [] as number[] },
+    gpu: { memory: [] as number[] },
+  };
 
   constructor(
     private readonly source: ProcessSource,
     private readonly rootPid: number,
     private readonly selfPid: number,
+    private readonly gpuSource: GpuSource,
   ) {}
 
   /** Forget everything time-dependent, so a restart after idling draws no line across the gap. */
@@ -52,7 +60,8 @@ export class Sampler {
     this.previousAt = 0;
     this.samples = 0;
     this.lastView = null;
-    this.history = { system: { cpu: [], memory: [] }, app: { cpu: [], memory: [] } };
+    this.lastGpu = null;
+    this.history = { system: { cpu: [], memory: [] }, app: { cpu: [], memory: [] }, gpu: { memory: [] } };
   }
 
   /** The machine's CPU as a share of all cores. */
@@ -154,6 +163,17 @@ export class Sampler {
       memoryUsed = os.totalmem() - os.freemem();
     }
 
+    let gpu = this.lastGpu;
+    try {
+      const reading = await this.gpuSource.gpu();
+      if (reading !== null) {
+        gpu = reading;
+        this.lastGpu = reading;
+      }
+    } catch {
+      // A failed read is not "no GPU": the last reading stays on the card.
+    }
+
     let processes: RawProcess[] | null = null;
     try {
       processes = await this.source.list();
@@ -199,6 +219,7 @@ export class Sampler {
     if (systemCpu !== null) {
       push(this.history.system.cpu, systemCpu);
       push(this.history.system.memory, memoryUsed);
+      if (gpu) push(this.history.gpu.memory, gpu.memoryUsed);
       if (processes) {
         push(this.history.app.cpu, view.cpu);
         push(this.history.app.memory, view.memory);
@@ -209,12 +230,14 @@ export class Sampler {
       at,
       intervalMs: SAMPLE_INTERVAL_MS,
       system,
+      gpu,
       app: { rootPid: this.rootPid, rootName: view.rootName, cpu: view.cpu, memory: view.memory, groups: view.groups },
       outside: view.outside,
       servers: view.servers,
       history: {
         system: { cpu: [...this.history.system.cpu], memory: [...this.history.system.memory] },
         app: { cpu: [...this.history.app.cpu], memory: [...this.history.app.memory] },
+        gpu: { memory: [...this.history.gpu.memory] },
       },
       warnings,
     };

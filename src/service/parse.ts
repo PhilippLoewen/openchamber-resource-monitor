@@ -1,4 +1,5 @@
 // Pure readers for what each OS prints. No I/O here, so every format has a test.
+import type { GpuDevice } from '../shared/snapshot.ts';
 
 /** One process as the OS lists it, before we know whether it is ours. */
 export interface RawProcess {
@@ -219,4 +220,37 @@ export const parseWindowsCommands = (stdout: string): Map<number, string> => {
     if (Number.isFinite(pid)) commands.set(pid, line.slice(tab + 1).trim());
   }
   return commands;
+};
+
+/**
+ * `nvidia-smi --query-gpu=index,name,memory.total,memory.used,memory.free,
+ * utilization.gpu --format=csv,noheader,nounits`. Memory is MiB, utilisation
+ * 0..100 or `[N/A]`. The name is second but may hold a comma, so the index
+ * and the four trailing numbers anchor the line and the name is what is left
+ * between them. Driver error lines and blanks are skipped.
+ */
+export const parseNvidiaSmi = (stdout: string): GpuDevice[] => {
+  const devices: GpuDevice[] = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    const parts = line.split(', ');
+    // index, name…, memory.total, memory.used, memory.free, utilization
+    if (parts.length < 6) continue;
+    const index = toInt(parts[0]);
+    const memoryTotal = toInt(parts[parts.length - 4]);
+    const memoryUsed = toInt(parts[parts.length - 3]);
+    const memoryFree = toInt(parts[parts.length - 2]);
+    const utilizationRaw = (parts[parts.length - 1] ?? '').trim();
+    if (!Number.isFinite(index)) continue;
+    if (!Number.isFinite(memoryTotal) || !Number.isFinite(memoryUsed) || !Number.isFinite(memoryFree)) continue;
+    const utilization = utilizationRaw === '[N/A]' ? null : toInt(utilizationRaw);
+    if (utilization !== null && !Number.isFinite(utilization)) continue;
+    devices.push({
+      index,
+      name: parts.slice(1, parts.length - 4).join(', ').trim(),
+      memoryTotal: memoryTotal * 1024 * 1024,
+      memoryUsed: memoryUsed * 1024 * 1024,
+      utilization,
+    });
+  }
+  return devices;
 };

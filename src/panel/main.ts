@@ -51,7 +51,13 @@ const statCard = (label: string, color: string, format: (value: number) => strin
 
 const cpu = statCard('CPU', COLORS.cpu, formatPercent);
 const memory = statCard('Memory', COLORS.memory, formatBytes);
-const grid = el('div', 'grid', '', [cpu.card, memory.card]);
+const gpuCard = statCard('GPU', COLORS.gpu, formatBytes);
+gpuCard.card.hidden = true;
+// One row per card, only when there is more than one to break down.
+const gpuLegend = el('div', 'legend');
+gpuLegend.hidden = true;
+gpuCard.card.append(gpuLegend);
+const grid = el('div', 'grid', '', [cpu.card, memory.card, gpuCard.card]);
 
 const appValue = el('span', 'big num', '–');
 const appCpuValue = el('span', 'sub num');
@@ -317,7 +323,7 @@ function showStopError(): void {
 
 const render = (snapshot: Snapshot): void => {
   lastSnapshot = snapshot;
-  const { system, app } = snapshot;
+  const { system, app, gpu } = snapshot;
 
   hostName.textContent = system.hostname;
   hostMeta.textContent = [platformName(system.platform), system.arch, system.cpuModel, `up ${formatUptime(system.uptimeSeconds)}`].filter(Boolean).join(' · ');
@@ -333,6 +339,34 @@ const render = (snapshot: Snapshot): void => {
   memory.side.textContent = formatPercent((system.memoryUsed / Math.max(1, system.memoryTotal)) * 100);
   memory.sub.textContent = `of ${formatBytes(system.memoryTotal)} · ${formatBytes(Math.max(0, system.memoryTotal - system.memoryUsed))} free`;
   memory.chart.update(snapshot.history.system.memory, system.memoryTotal);
+
+  // No readable GPU: the card stays out of the grid without a note.
+  if (gpu === null) {
+    gpuCard.card.hidden = true;
+  } else {
+    gpuCard.card.hidden = false;
+    gpuCard.value.textContent = formatBytes(gpu.memoryUsed);
+    gpuCard.side.textContent = formatPercent((gpu.memoryUsed / Math.max(1, gpu.memoryTotal)) * 100);
+    gpuCard.sub.textContent = gpu.utilization !== null
+      ? `of ${formatBytes(gpu.memoryTotal)} · ${formatPercent(gpu.utilization)} compute`
+      : `of ${formatBytes(gpu.memoryTotal)}`;
+    gpuCard.chart.update(snapshot.history.gpu.memory, gpu.memoryTotal);
+    if (gpu.devices.length > 1) {
+      gpuLegend.hidden = false;
+      gpuLegend.replaceChildren(...gpu.devices.map((device) => {
+        const swatch = el('span', 'swatch');
+        swatch.style.background = COLORS.gpu;
+        return el('div', 'legend-row', '', [
+          swatch,
+          el('span', 'name', device.name, [el('span', 'muted', ` · GPU ${device.index}`)]),
+          el('span', 'value num muted', formatPercent(device.utilization)),
+          el('span', 'value num', formatBytes(device.memoryUsed)),
+        ]);
+      }));
+    } else {
+      gpuLegend.hidden = true;
+    }
+  }
 
   appValue.textContent = formatBytes(app.memory);
   appCpuValue.textContent = `${formatPercent(app.cpu)} CPU`;

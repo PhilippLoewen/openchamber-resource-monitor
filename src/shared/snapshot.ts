@@ -72,6 +72,27 @@ export interface DevServer {
   job: { pid: number; name: string; title: string } | null;
 }
 
+/** One NVIDIA GPU, as `nvidia-smi` reports it. */
+export interface GpuDevice {
+  index: number;
+  name: string;
+  /** Total and used video memory, in bytes. */
+  memoryTotal: number;
+  memoryUsed: number;
+  /** Compute utilisation, 0..100; `null` when `nvidia-smi` reports it unreadable. */
+  utilization: Percent | null;
+}
+
+/** The machine's NVIDIA GPUs, summed for the charts. */
+export interface Gpu {
+  devices: GpuDevice[];
+  /** Video memory summed over all the devices. */
+  memoryTotal: number;
+  memoryUsed: number;
+  /** The busiest card's compute utilisation; `null` when none reports one. */
+  utilization: Percent | null;
+}
+
 export interface Series {
   /** Oldest first, one point per sample. */
   cpu: Percent[];
@@ -117,9 +138,12 @@ export interface Snapshot {
    */
   outside: ProcessRow[];
   servers: DevServer[];
+  /** The machine's NVIDIA GPUs; `null` when the machine has none the service can read. */
+  gpu: Gpu | null;
   history: {
     system: Series;
     app: Series;
+    gpu: { memory: number[] };
   };
   warnings: Warning[];
 }

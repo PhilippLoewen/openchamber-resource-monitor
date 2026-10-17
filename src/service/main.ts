@@ -8,6 +8,7 @@
 import http from 'node:http';
 
 import { SAMPLE_INTERVAL_MS, Sampler } from './sampler.ts';
+import { createGpuSource } from './gpu.ts';
 import { createProcessSource } from './sources.ts';
 import { parseStopTarget } from './stop.ts';
 import type { Snapshot } from '../shared/snapshot.ts';
@@ -24,9 +25,10 @@ const IDLE_STOP_MS = 20_000;
 const WARM_UP_MS = 700;
 
 const source = createProcessSource();
+const gpuSource = createGpuSource();
 // OpenChamber started this service, so its parent is the app: the Electron
 // main process on desktop, the server process for `openchamber serve`.
-const sampler = new Sampler(source, process.ppid, process.pid);
+const sampler = new Sampler(source, process.ppid, process.pid, gpuSource);
 
 let latest: Snapshot | null = null;
 let lastRequestAt = 0;

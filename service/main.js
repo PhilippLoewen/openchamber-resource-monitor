@@ -346,6 +346,7 @@ class Sampler {
   source;
   rootPid;
   selfPid;
+  gpuSource;
   previousCores = null;
   previousCpu = new Map;
   previousAt = 0;
@@ -354,11 +355,17 @@ class Sampler {
   portsWarning = false;
   samples = 0;
   lastView = null;
-  history = { system: { cpu: [], memory: [] }, app: { cpu: [], memory: [] } };
-  constructor(source, rootPid, selfPid) {
+  lastGpu = null;
+  history = {
+    system: { cpu: [], memory: [] },
+    app: { cpu: [], memory: [] },
+    gpu: { memory: [] }
+  };
+  constructor(source, rootPid, selfPid, gpuSource) {
     this.source = source;
     this.rootPid = rootPid;
     this.selfPid = selfPid;
+    this.gpuSource = gpuSource;
   }
   reset() {
     this.previousCores = null;
@@ -366,7 +373,8 @@ class Sampler {
     this.previousAt = 0;
     this.samples = 0;
     this.lastView = null;
-    this.history = { system: { cpu: [], memory: [] }, app: { cpu: [], memory: [] } };
+    this.lastGpu = null;
+    this.history = { system: { cpu: [], memory: [] }, app: { cpu: [], memory: [] }, gpu: { memory: [] } };
   }
   systemCpu() {
     const now = cpuTimes();
@@ -459,6 +467,14 @@ class Sampler {
     } catch {
       memoryUsed = os.totalmem() - os.freemem();
     }
+    let gpu = this.lastGpu;
+    try {
+      const reading = await this.gpuSource.gpu();
+      if (reading !== null) {
+        gpu = reading;
+        this.lastGpu = reading;
+      }
+    } catch {}
     let processes = null;
     try {
       processes = await this.source.list();
@@ -498,6 +514,8 @@ class Sampler {
     if (systemCpu !== null) {
       push(this.history.system.cpu, systemCpu);
       push(this.history.system.memory, memoryUsed);
+      if (gpu)
+        push(this.history.gpu.memory, gpu.memoryUsed);
       if (processes) {
         push(this.history.app.cpu, view.cpu);
         push(this.history.app.memory, view.memory);
@@ -507,22 +525,19 @@ class Sampler {
       at,
       intervalMs: SAMPLE_INTERVAL_MS,
       system,
+      gpu,
       app: { rootPid: this.rootPid, rootName: view.rootName, cpu: view.cpu, memory: view.memory, groups: view.groups },
       outside: view.outside,
       servers: view.servers,
       history: {
         system: { cpu: [...this.history.system.cpu], memory: [...this.history.system.memory] },
-        app: { cpu: [...this.history.app.cpu], memory: [...this.history.app.memory] }
+        app: { cpu: [...this.history.app.cpu], memory: [...this.history.app.memory] },
+        gpu: { memory: [...this.history.gpu.memory] }
       },
       warnings
     };
   }
 }
-
-// src/service/sources.ts
-import { execFile as execFile2, spawn } from "node:child_process";
-import { readdir, readFile, readlink } from "node:fs/promises";
-import os2 from "node:os";
 
 // src/service/parse.ts
 var toInt = (value) => {
@@ -708,8 +723,39 @@ var parseWindowsCommands = (stdout) => {
   }
   return commands;
 };
+var parseNvidiaSmi = (stdout) => {
+  const devices = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    const parts = line.split(", ");
+    if (parts.length < 6)
+      continue;
+    const index = toInt(parts[0]);
+    const memoryTotal = toInt(parts[parts.length - 4]);
+    const memoryUsed = toInt(parts[parts.length - 3]);
+    const memoryFree = toInt(parts[parts.length - 2]);
+    const utilizationRaw = (parts[parts.length - 1] ?? "").trim();
+    if (!Number.isFinite(index))
+      continue;
+    if (!Number.isFinite(memoryTotal) || !Number.isFinite(memoryUsed) || !Number.isFinite(memoryFree))
+      continue;
+    const utilization = utilizationRaw === "[N/A]" ? null : toInt(utilizationRaw);
+    if (utilization !== null && !Number.isFinite(utilization))
+      continue;
+    devices.push({
+      index,
+      name: parts.slice(1, parts.length - 4).join(", ").trim(),
+      memoryTotal: memoryTotal * 1024 * 1024,
+      memoryUsed: memoryUsed * 1024 * 1024,
+      utilization
+    });
+  }
+  return devices;
+};
 
 // src/service/sources.ts
+import { execFile as execFile2, spawn } from "node:child_process";
+import { readdir, readFile, readlink } from "node:fs/promises";
+import os2 from "node:os";
 var run = (file, args, okExitCodes = [0]) => new Promise((resolve, reject) => {
   execFile2(file, args, { timeout: 1e4, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout) => {
     const code = error && "code" in error && typeof error.code === "number" ? error.code : error ? -1 : 0;
@@ -942,6 +988,39 @@ var createProcessSource = () => {
   return psSource();
 };
 
+// src/service/gpu.ts
+var QUERY = "--query-gpu=index,name,memory.total,memory.used,memory.free,utilization.gpu";
+var FORMAT = "--format=csv,noheader,nounits";
+var createGpuSource = () => {
+  let binaryMissing = false;
+  return {
+    async gpu() {
+      if (binaryMissing)
+        return null;
+      let devices;
+      try {
+        devices = parseNvidiaSmi(await run("nvidia-smi", [QUERY, FORMAT]));
+      } catch (error) {
+        if (error instanceof Error && "code" in error && error.code === "ENOENT")
+          binaryMissing = true;
+        return null;
+      }
+      if (devices.length === 0)
+        return null;
+      return {
+        devices,
+        memoryTotal: devices.reduce((sum, device) => sum + device.memoryTotal, 0),
+        memoryUsed: devices.reduce((sum, device) => sum + device.memoryUsed, 0),
+        utilization: devices.reduce((busiest, device) => {
+          if (device.utilization === null)
+            return busiest;
+          return busiest === null ? device.utilization : Math.max(busiest, device.utilization);
+        }, null)
+      };
+    }
+  };
+};
+
 // src/service/main.ts
 var port = Number(process.env.OPENCHAMBER_SERVICE_PORT);
 var token = process.env.OPENCHAMBER_SERVICE_TOKEN ?? "";
@@ -952,7 +1031,8 @@ if (!port || !token) {
 var IDLE_STOP_MS = 20000;
 var WARM_UP_MS = 700;
 var source = createProcessSource();
-var sampler = new Sampler(source, process.ppid, process.pid);
+var gpuSource = createGpuSource();
+var sampler = new Sampler(source, process.ppid, process.pid, gpuSource);
 var latest = null;
 var lastRequestAt = 0;
 var running = false;

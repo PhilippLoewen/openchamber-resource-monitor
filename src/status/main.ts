@@ -30,17 +30,20 @@ const cpuMeter = meter(COLORS.cpu);
 const cpuValue = el('span', 'value num', '–');
 const memoryMeter = meter(COLORS.memory);
 const memoryValue = el('span', 'value num', '–');
+const gpuMeter = meter(COLORS.gpu);
+const gpuValue = el('span', 'value num', '–');
 const ports = el('div', 'ports');
 const serversValue = el('span', 'value num');
 
 const appLine = el('div', 'line', '', [el('span', 'what', 'OpenChamber'), appChart.element, appValue]);
 const cpuLine = el('div', 'line', '', [el('span', 'what', 'CPU'), cpuMeter.element, cpuValue]);
 const memoryLine = el('div', 'line', '', [el('span', 'what', 'Memory'), memoryMeter.element, memoryValue]);
+const gpuLine = el('div', 'line', '', [el('span', 'what', 'GPU'), gpuMeter.element, gpuValue]);
 const serversLine = el('div', 'line', '', [el('span', 'what', 'Dev servers'), ports, serversValue]);
 serversLine.hidden = true;
 const note = el('div', 'note', 'Reading…');
-root.append(note, appLine, cpuLine, memoryLine, serversLine);
-for (const line of [appLine, cpuLine, memoryLine]) line.hidden = true;
+root.append(note, appLine, cpuLine, memoryLine, gpuLine, serversLine);
+for (const line of [appLine, cpuLine, memoryLine, gpuLine]) line.hidden = true;
 
 const render = (snapshot: Snapshot): void => {
   const { system, app } = snapshot;
@@ -58,6 +61,19 @@ const render = (snapshot: Snapshot): void => {
   cpuValue.textContent = formatPercent(system.cpu);
   memoryMeter.set((system.memoryUsed / Math.max(1, system.memoryTotal)) * 100);
   memoryValue.textContent = `${formatBytes(system.memoryUsed)} / ${formatBytes(system.memoryTotal)}`;
+  // No readable GPU: the line stays out, no note.
+  const gpu = snapshot.gpu;
+  if (gpu === null) {
+    gpuLine.hidden = true;
+  } else {
+    gpuLine.hidden = false;
+    gpuMeter.set((gpu.memoryUsed / Math.max(1, gpu.memoryTotal)) * 100);
+    gpuValue.textContent = `${formatBytes(gpu.memoryUsed)} / ${formatBytes(gpu.memoryTotal)}`;
+    const cards = gpu.devices.length > 1 ? 'GPUs' : 'GPU';
+    gpuValue.title = gpu.utilization !== null
+      ? `Video memory of the machine's NVIDIA ${cards} · ${formatPercent(gpu.utilization)} compute`
+      : `Video memory of the machine's NVIDIA ${cards}`;
+  }
   const listening = [...new Set(snapshot.servers.flatMap((server) => server.ports))].sort((a, b) => a - b);
   serversLine.hidden = listening.length === 0 || processesMissing;
   ports.replaceChildren(...listening.slice(0, 6).map((port) => el('span', 'port', `:${port}`)));
@@ -83,6 +99,6 @@ host.onReady((context) => {
     note.hidden = false;
     note.className = 'note error';
     note.textContent = FAILURE_TEXT[failure];
-    for (const line of [appLine, cpuLine, memoryLine, serversLine]) line.hidden = true;
+    for (const line of [appLine, cpuLine, memoryLine, gpuLine, serversLine]) line.hidden = true;
   });
 });

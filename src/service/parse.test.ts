@@ -6,6 +6,7 @@ import {
   parseLinuxStat,
   parseLsofListen,
   parseMeminfoUsed,
+  parseNvidiaSmi,
   parseNetstatListen,
   parseProcNetTcp,
   parsePsCommands,
@@ -111,5 +112,46 @@ describe('Windows', () => {
       { pid: 8120, ppid: 4, name: 'node.exe', memory: 2097152, cpuSeconds: 0.5, startedAt: 1792070000000 },
     ]);
     expect(parseWindowsCommands('8120\t"C:\\node.exe" vite\r\n9\t\r\n')).toEqual(new Map([[8120, '"C:\\node.exe" vite'], [9, '']]));
+  });
+});
+
+describe('NVIDIA', () => {
+  const MiB = 1024 * 1024;
+
+  test('one line per card, memory in bytes', () => {
+    const devices = parseNvidiaSmi('0, NVIDIA GeForce RTX 5090, 32756, 12345, 20411, 42\n');
+    expect(devices).toEqual([
+      { index: 0, name: 'NVIDIA GeForce RTX 5090', memoryTotal: 32756 * MiB, memoryUsed: 12345 * MiB, utilization: 42 },
+    ]);
+  });
+
+  test('multiple cards, in index order', () => {
+    const devices = parseNvidiaSmi([
+      '0, NVIDIA A100-SXM4-80GB, 81920, 40000, 41920, 91',
+      '1, NVIDIA A100-SXM4-80GB, 81920, 100, 81820, 0',
+    ].join('\n'));
+    expect(devices).toHaveLength(2);
+    expect(devices[1]).toEqual({ index: 1, name: 'NVIDIA A100-SXM4-80GB', memoryTotal: 81920 * MiB, memoryUsed: 100 * MiB, utilization: 0 });
+  });
+
+  test('a comma inside a name stays in the name', () => {
+    const devices = parseNvidiaSmi('0, NVIDIA, RTX 6000 Ada, 49140, 1, 49139, 7\n');
+    expect(devices[0]).toMatchObject({ index: 0, name: 'NVIDIA, RTX 6000 Ada' });
+  });
+
+  test('an unreadable utilisation is null', () => {
+    const devices = parseNvidiaSmi('0, NVIDIA T4, 15360, 15000, 360, [N/A]\n');
+    expect(devices[0]).toMatchObject({ index: 0, utilization: null });
+  });
+
+  test('driver errors and garbage lines are skipped', () => {
+    const devices = parseNvidiaSmi([
+      'NVIDIA-SMI has failed because it could not communicate with the NVIDIA driver.',
+      '0, NVIDIA GeForce RTX 5090, 32756, 12345, 20411, 42',
+      'not a gpu line',
+      '',
+    ].join('\n'));
+    expect(devices).toHaveLength(1);
+    expect(devices[0]).toMatchObject({ index: 0, name: 'NVIDIA GeForce RTX 5090' });
   });
 });

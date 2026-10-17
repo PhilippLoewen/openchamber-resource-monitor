@@ -129,6 +129,7 @@ export const SERVER_ORIGIN: Record<GroupId, string> = {
 export const COLORS = {
   cpu: 'var(--oc-info)',
   memory: 'var(--oc-success)',
+  gpu: 'var(--oc-warning)',
   app: 'var(--oc-primary)',
   opencode: 'color-mix(in srgb, var(--oc-primary) 50%, var(--oc-fg))',
   terminals: 'var(--oc-muted)',
