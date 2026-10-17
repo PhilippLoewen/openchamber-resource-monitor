@@ -52,6 +52,7 @@ const statCard = (label: string, color: string, format: (value: number) => strin
 const cpu = statCard('CPU', COLORS.cpu, formatPercent);
 const memory = statCard('Memory', COLORS.memory, formatBytes);
 const gpuCard = statCard('GPU', COLORS.gpu, formatBytes);
+gpuCard.card.classList.add('wide');
 gpuCard.card.hidden = true;
 // One row per card, only when there is more than one to break down.
 const gpuLegend = el('div', 'legend');
@@ -372,12 +373,11 @@ const render = (snapshot: Snapshot): void => {
     }
     if (gpu.processes.length > 0) {
       gpuProcList.hidden = false;
-      gpuProcList.replaceChildren(...gpu.processes.map((process) =>
-        el('div', 'legend-row proc', '', [
-          el('span', 'name muted', process.name === '' ? `process ${process.pid}` : process.name),
-          el('span', 'value num', formatBytes(process.memory)),
-        ]),
-      ));
+      gpuProcList.replaceChildren(...gpu.processes.map((process) => {
+        const name = el('span', 'name muted', process.name === '' ? `process ${process.pid}` : process.name);
+        if (process.name !== '') name.append(el('span', 'pid', ` · ${process.pid}`));
+        return el('div', 'legend-row proc', '', [name, el('span', 'value num', formatBytes(process.memory))]);
+      }));
     } else {
       gpuProcList.hidden = true;
     }

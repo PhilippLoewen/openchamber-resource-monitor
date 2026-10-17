@@ -33,7 +33,9 @@ export const PANEL_STYLE = `
   .live { display: inline-flex; align-items: center; gap: 6px; color: var(--oc-muted); font-size: 11px; white-space: nowrap; padding-top: 2px; }
   .live::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--oc-success); }
   .live.stale::before { background: var(--oc-muted); }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+  /* CPU and Memory share the first row; the GPU takes the full second row, where the process list earns its width. */
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .grid > .wide { grid-column: 1 / -1; }
   /* Cards are flat and set apart by tone, like the app's tiles: no border. */
   .card { min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px;
     border-radius: var(--oc-radius); background: color-mix(in srgb, var(--oc-fg) 4%, transparent); }
@@ -49,6 +51,7 @@ export const PANEL_STYLE = `
   .legend-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto auto; align-items: center; gap: 8px; }
   .legend-row .swatch { width: 8px; height: 8px; border-radius: 2px; }
   .legend-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .legend-row .pid { color: color-mix(in srgb, var(--oc-muted) 60%, transparent); font: 11px var(--oc-mono); }
   .legend-row .value { text-align: right; min-width: 56px; }
   /* A process row: no swatch, one value instead of two. */
   .legend-row.proc { grid-template-columns: minmax(0, 1fr) auto; }

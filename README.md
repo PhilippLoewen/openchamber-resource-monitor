@@ -25,7 +25,7 @@ When the connected OpenChamber runs on another machine, the monitor shows that m
 - Process CPU counts 100% per core, as Activity Monitor and `top` do, so a process keeping two cores busy reads 200%. The CPU card at the top is the whole machine, all cores together.
 - Memory is resident memory. Pages several processes share, such as Electron's, count in each of them, so the app's total runs a little high.
 - System memory in use is counted the way the OS's own monitor does: app memory, wired and compressed on macOS, total minus available on Linux, used physical memory on Windows.
-- Video memory is what the NVIDIA driver reports as in use, summed over all of the machine's cards; the compute share is the busiest card's. The card lists up to five processes holding video memory, biggest first. Only processes with a GPU context are listed, so memory held by the display server for example counts in the total but not in the list; when no process lists itself, the card has no process rows.
+- Video memory is what the NVIDIA driver reports as in use, summed over all of the machine's cards; the compute share is the busiest card's. The card lists up to five processes holding video memory, biggest first. Only processes with a GPU context are listed, and the rows can add up to less than the total because part of the used video memory is held by the driver itself rather than by an application; when no process lists itself, the card has no process rows.
 
 ## Where the numbers come from
 
