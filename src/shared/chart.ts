@@ -1,5 +1,5 @@
-// A small live area chart in SVG. The newest point sits at the right edge;
-// a fresh history fills in from the right as samples arrive.
+// A small live area chart in SVG. The time window starts at two minutes,
+// expands with the available history up to capacity, then rolls forward.
 const SVG = 'http://www.w3.org/2000/svg';
 const WIDTH = 300;
 
@@ -14,7 +14,7 @@ const svgNode = <K extends keyof SVGElementTagNameMap>(name: K, attributes: Reco
 export interface ChartOptions {
   color: string;
   height: number;
-  /** Points the chart holds; fewer values leave the left side empty. */
+  /** The most points shown at once. */
   capacity: number;
   /** Shown on hover for a point. */
   format: (value: number) => string;
@@ -59,7 +59,12 @@ export const mountChart = (options: ChartOptions): ChartHandle => {
   let hoverIndex: number | null = null;
   let pointerX: number | null = null;
 
-  const xOf = (index: number, count: number): number => ((options.capacity - count + index) / Math.max(1, options.capacity - 1)) * WIDTH;
+  const minimumPoints = Math.ceil(120 / options.intervalSeconds) + 1;
+  const spanFor = (count: number): number => Math.min(options.capacity, Math.max(minimumPoints, count));
+  const xOf = (index: number, count: number): number => {
+    const span = spanFor(count);
+    return ((span - count + index) / Math.max(1, span - 1)) * WIDTH;
+  };
   const yOf = (value: number): number => {
     const top = 2;
     return height - 1 - (Math.min(value, max) / max) * (height - 1 - top);
@@ -86,10 +91,15 @@ export const mountChart = (options: ChartOptions): ChartHandle => {
   };
 
   const hoverAt = (clientX: number): void => {
-    if (values.length === 0) return;
+    if (values.length === 0) {
+      hoverIndex = null;
+      drawHover();
+      return;
+    }
     const box = element.getBoundingClientRect();
-    const position = ((clientX - box.left) / box.width) * (options.capacity - 1);
-    const index = Math.round(position - (options.capacity - values.length));
+    const span = spanFor(values.length);
+    const position = ((clientX - box.left) / box.width) * (span - 1);
+    const index = Math.round(position - (span - values.length));
     hoverIndex = Math.min(values.length - 1, Math.max(0, index));
     drawHover();
   };
