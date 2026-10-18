@@ -2,9 +2,9 @@
 // OpenChamber's proxy. `/snapshot` reads; `/stop` ends a dev server or what
 // runs in the terminal, and decides itself what that may include (stop.ts).
 //
-// Sampling runs while someone is looking. Each `/snapshot` request keeps it
-// going; with no request for IDLE_STOP_MS the loop stops, so a closed panel
-// costs nothing.
+// Sampling runs for the whole life of the service, whether a panel looks at
+// it or not, so a panel opens on the history the service has kept. The
+// service is a child of the app, so it stops when OpenChamber stops.
 import http from 'node:http';
 
 import { SAMPLE_INTERVAL_MS, Sampler } from './sampler.ts';
@@ -20,7 +20,6 @@ if (!port || !token) {
   process.exit(1);
 }
 
-const IDLE_STOP_MS = 20_000;
 /** The second sample of a cold start: CPU needs two readings to be a number. */
 const WARM_UP_MS = 700;
 
@@ -31,19 +30,7 @@ const gpuSource = createGpuSource();
 const sampler = new Sampler(source, process.ppid, process.pid, gpuSource);
 
 let latest: Snapshot | null = null;
-let lastRequestAt = 0;
-let running = false;
 let timer: ReturnType<typeof setTimeout> | null = null;
-let warming: Promise<void> | null = null;
-
-const stop = (): void => {
-  if (timer) clearTimeout(timer);
-  timer = null;
-  running = false;
-  latest = null;
-  sampler.reset();
-  source.close();
-};
 
 const schedule = (): void => {
   timer = setTimeout(() => { void tick(); }, SAMPLE_INTERVAL_MS);
@@ -51,34 +38,29 @@ const schedule = (): void => {
 
 const tick = async (): Promise<void> => {
   timer = null;
-  if (Date.now() - lastRequestAt > IDLE_STOP_MS) {
-    stop();
-    return;
-  }
   try {
     latest = await sampler.sample();
   } catch {
     // Keep the previous snapshot; the next tick tries again.
   }
-  if (running) schedule();
+  schedule();
 };
 
-const ensureRunning = (): Promise<void> => {
-  if (running && latest) return Promise.resolve();
-  if (warming) return warming;
-  warming = (async () => {
-    try {
-      latest = await sampler.sample();
-      await new Promise((resolve) => setTimeout(resolve, WARM_UP_MS));
-      latest = await sampler.sample();
-      running = true;
-      schedule();
-    } finally {
-      warming = null;
-    }
-  })();
-  return warming;
-};
+/**
+ * The warm-up: two readings a beat apart, so the first snapshot a panel
+ * fetches already carries CPU numbers. It never rejects; a failed reading is
+ * swallowed and the loop starts regardless.
+ */
+const warming: Promise<void> = (async () => {
+  try {
+    latest = await sampler.sample();
+    await new Promise((resolve) => setTimeout(resolve, WARM_UP_MS));
+    latest = await sampler.sample();
+  } catch {
+    // A failed warm-up sample costs nothing: the loop retries from its first tick.
+  }
+  schedule();
+})();
 
 const json = (res: http.ServerResponse, status: number, body: unknown): void => {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -122,15 +104,17 @@ const server = http.createServer((req, res) => {
     json(res, 404, { error: 'not-found' });
     return;
   }
-  lastRequestAt = Date.now();
-  ensureRunning().then(
-    () => (latest ? json(res, 200, latest) : json(res, 503, { error: 'no-sample' })),
-    () => json(res, 500, { error: 'sample-failed' }),
-  );
+  // A request that lands during the warm-up waits for it to settle. The answer
+  // is 200 once a sample exists, 503 until then; the warm-up never rejects.
+  warming.then(() => {
+    if (latest) json(res, 200, latest);
+    else json(res, 503, { error: 'no-sample' });
+  });
 });
 
 const shutdown = (): void => {
-  stop();
+  if (timer) clearTimeout(timer);
+  source.close();
   server.close();
   process.exit(0);
 };

@@ -326,7 +326,7 @@ var planStop = (members, commands, target) => {
 };
 
 // src/shared/snapshot.ts
-var HISTORY_POINTS = 90;
+var HISTORY_POINTS = 1800;
 
 // src/service/sampler.ts
 var SAMPLE_INTERVAL_MS = 2000;
@@ -367,16 +367,6 @@ class Sampler {
     this.rootPid = rootPid;
     this.selfPid = selfPid;
     this.gpuSource = gpuSource;
-  }
-  reset() {
-    this.previousCores = null;
-    this.previousCpu.clear();
-    this.previousAt = 0;
-    this.samples = 0;
-    this.lastView = null;
-    this.lastGpu = null;
-    this.owners.clear();
-    this.history = { system: { cpu: [], memory: [] }, app: { cpu: [], memory: [] }, gpu: { memory: [], utilization: [] } };
   }
   systemCpu() {
     const now = cpuTimes();
@@ -1068,25 +1058,12 @@ if (!port || !token) {
   console.error("OPENCHAMBER_SERVICE_PORT and OPENCHAMBER_SERVICE_TOKEN are required");
   process.exit(1);
 }
-var IDLE_STOP_MS = 20000;
 var WARM_UP_MS = 700;
 var source = createProcessSource();
 var gpuSource = createGpuSource();
 var sampler = new Sampler(source, process.ppid, process.pid, gpuSource);
 var latest = null;
-var lastRequestAt = 0;
-var running = false;
 var timer = null;
-var warming = null;
-var stop = () => {
-  if (timer)
-    clearTimeout(timer);
-  timer = null;
-  running = false;
-  latest = null;
-  sampler.reset();
-  source.close();
-};
 var schedule = () => {
   timer = setTimeout(() => {
     tick();
@@ -1094,34 +1071,19 @@ var schedule = () => {
 };
 var tick = async () => {
   timer = null;
-  if (Date.now() - lastRequestAt > IDLE_STOP_MS) {
-    stop();
-    return;
-  }
   try {
     latest = await sampler.sample();
   } catch {}
-  if (running)
-    schedule();
+  schedule();
 };
-var ensureRunning = () => {
-  if (running && latest)
-    return Promise.resolve();
-  if (warming)
-    return warming;
-  warming = (async () => {
-    try {
-      latest = await sampler.sample();
-      await new Promise((resolve) => setTimeout(resolve, WARM_UP_MS));
-      latest = await sampler.sample();
-      running = true;
-      schedule();
-    } finally {
-      warming = null;
-    }
-  })();
-  return warming;
-};
+var warming = (async () => {
+  try {
+    latest = await sampler.sample();
+    await new Promise((resolve) => setTimeout(resolve, WARM_UP_MS));
+    latest = await sampler.sample();
+  } catch {}
+  schedule();
+})();
 var json = (res, status, body) => {
   res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
   res.end(JSON.stringify(body));
@@ -1160,11 +1122,17 @@ var server = http.createServer((req, res) => {
     json(res, 404, { error: "not-found" });
     return;
   }
-  lastRequestAt = Date.now();
-  ensureRunning().then(() => latest ? json(res, 200, latest) : json(res, 503, { error: "no-sample" }), () => json(res, 500, { error: "sample-failed" }));
+  warming.then(() => {
+    if (latest)
+      json(res, 200, latest);
+    else
+      json(res, 503, { error: "no-sample" });
+  });
 });
 var shutdown = () => {
-  stop();
+  if (timer)
+    clearTimeout(timer);
+  source.close();
   server.close();
   process.exit(0);
 };

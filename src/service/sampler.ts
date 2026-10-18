@@ -55,18 +55,6 @@ export class Sampler {
     private readonly gpuSource: GpuSource,
   ) {}
 
-  /** Forget everything time-dependent, so a restart after idling draws no line across the gap. */
-  reset(): void {
-    this.previousCores = null;
-    this.previousCpu.clear();
-    this.previousAt = 0;
-    this.samples = 0;
-    this.lastView = null;
-    this.lastGpu = null;
-    this.owners.clear();
-    this.history = { system: { cpu: [], memory: [] }, app: { cpu: [], memory: [] }, gpu: { memory: [], utilization: [] } };
-  }
-
   /** The machine's CPU as a share of all cores. */
   private systemCpu(): Percent | null {
     const now = cpuTimes();

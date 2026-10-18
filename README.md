@@ -37,7 +37,7 @@ When the connected OpenChamber runs on another machine, the monitor shows that m
 
 Machines without an NVIDIA GPU, or whose driver does not answer, show no GPU card or line at all. When nothing with a GPU context is running, the card simply has no process rows; a failed read of the process list keeps the card's own numbers and is asked again next sample.
 
-Sampling runs every 2 seconds while the panel or the Work Status section is on screen. Twenty seconds after the last view it stops, and so does the PowerShell helper on Windows.
+Sampling runs every 2 seconds for the whole life of the service, whether a panel is on screen or not, so a panel opens on the hour of history the service has kept. It stops only when OpenChamber ends the service, and so does the PowerShell helper on Windows.
 
 ## Build
 

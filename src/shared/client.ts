@@ -1,5 +1,6 @@
 // Polls the service while the frame is on screen. A hidden frame (another
-// rail tab, a folded section) asks nothing, so the service idles and stops.
+// rail tab, a folded section) asks nothing; the service samples on, keeping
+// the history a reopening panel draws.
 import { HostRequestError, type HostClient } from '@openchamber/sdk';
 
 import type { Snapshot } from './snapshot.ts';
