@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { Window, type DOMRect, type HTMLElement } from 'happy-dom';
 import type { mountChart } from './chart.ts';
+import { formatTimeAgo } from './format.ts';
 
 type TestChart = Omit<ReturnType<typeof mountChart>, 'element'> & { element: HTMLElement };
 
@@ -56,7 +57,7 @@ test.each([0, 1, 2, 16, 31, 60, 61, 62, 1799, 1800])('adaptive chart with %i sam
       const span = Math.max(61, count);
       const index = Math.max(0, Math.min(count - 1, Math.round((x / 300) * (span - 1) - (span - count))));
       const ago = (count - 1 - index) * 2;
-      expect(chart.element.querySelector('.chart-tip')!.textContent).toBe(`50 · ${ago === 0 ? 'now' : `${ago} s ago`}`);
+      expect(chart.element.querySelector('.chart-tip')!.textContent).toBe(`50 · ${formatTimeAgo(ago)}`);
       if (count === 1) {
         expect(chart.element.querySelector<HTMLElement>('.chart-dot')!.style.transform).toBe('translate(300px, 20.5px)');
       }

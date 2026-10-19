@@ -1,5 +1,7 @@
 // A small live area chart in SVG. The time window starts at two minutes,
 // expands with the available history up to capacity, then rolls forward.
+import { formatTimeAgo } from './format.ts';
+
 const SVG = 'http://www.w3.org/2000/svg';
 const WIDTH = 300;
 
@@ -18,7 +20,7 @@ export interface ChartOptions {
   capacity: number;
   /** Shown on hover for a point. */
   format: (value: number) => string;
-  /** Seconds between points, for the hover's "12 s ago". */
+  /** Seconds between points, for the hover's "12s ago". */
   intervalSeconds: number;
 }
 
@@ -83,7 +85,7 @@ export const mountChart = (options: ChartOptions): ChartHandle => {
     cursor.style.transform = `translateX(${x}px)`;
     dot.style.transform = `translate(${x}px, ${y}px)`;
     const ago = (values.length - 1 - hoverIndex) * options.intervalSeconds;
-    tip.textContent = `${options.format(value)} · ${ago === 0 ? 'now' : `${ago} s ago`}`;
+    tip.textContent = `${options.format(value)} · ${formatTimeAgo(ago)}`;
     // Keep the label inside the chart: it flips to the left near the right edge.
     const flip = x > box.width / 2;
     tip.style.left = flip ? '' : `${x + 8}px`;

@@ -1,7 +1,21 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { ProcessRow } from './snapshot.ts';
-import { commandArguments, executableName, formatBytes, formatPercent, formatUsage, jobDetail, processLabel } from './format.ts';
+import { commandArguments, executableName, formatBytes, formatPercent, formatTimeAgo, formatUsage, jobDetail, processLabel } from './format.ts';
+
+test.each([
+  [0, 'now'],
+  [12, '12s ago'],
+  [59, '59s ago'],
+  [60, '1m ago'],
+  [3512, '58m ago'],
+  [3599, '59m ago'],
+  [3600, '1h ago'],
+  [3946, '1h 5m ago'],
+  [7200, '2h ago'],
+])('formats %i seconds ago as %s', (seconds, expected) => {
+  expect(formatTimeAgo(seconds)).toBe(expected);
+});
 
 describe('commandArguments', () => {
   test('drops the executable path the row already names', () => {

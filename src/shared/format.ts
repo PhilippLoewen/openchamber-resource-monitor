@@ -38,6 +38,16 @@ export const formatPercent = (value: number | null): string => {
   return `${number(value, value < 10 ? 1 : 0)}%`;
 };
 
+export const formatTimeAgo = (seconds: number): string => {
+  if (seconds === 0) return 'now';
+  if (seconds < 60) return `${seconds}s ago`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return `${hours}h${remainder > 0 ? ` ${remainder}m` : ''} ago`;
+};
+
 export const formatUptime = (seconds: number): string => {
   const days = Math.floor(seconds / 86_400);
   const hours = Math.floor((seconds % 86_400) / 3_600);
