@@ -29,6 +29,33 @@ export interface ChartHandle {
   update: (values: readonly number[], max: number) => void;
 }
 
+export interface TipPlacement {
+  /** The cursor, from the chart's left edge. */
+  x: number;
+  tipWidth: number;
+  /** The chart's left edge in the frame. */
+  chartLeft: number;
+  chartWidth: number;
+  frameWidth: number;
+}
+
+/**
+ * The hover label's left edge, from the chart's left edge. It sits beside the cursor, on the left
+ * past the middle, and takes the other side when its own does not fit the frame. It may overhang a
+ * narrow chart; only when neither side fits is it pushed back inside the frame, over the cursor.
+ */
+export const placeTip = ({ x, tipWidth, chartLeft, chartWidth, frameWidth }: TipPlacement): number => {
+  const minimum = 4 - chartLeft;
+  const maximum = frameWidth - 4 - chartLeft - tipWidth;
+  const right = x + 8;
+  const left = x - 8 - tipWidth;
+  const [preferred, other] = x > chartWidth / 2 ? [left, right] : [right, left];
+  const fits = (position: number): boolean => position >= minimum && position <= maximum;
+  if (fits(preferred)) return preferred;
+  if (fits(other)) return other;
+  return Math.max(minimum, Math.min(maximum, preferred));
+};
+
 export const mountChart = (options: ChartOptions): ChartHandle => {
   const element = document.createElement('div');
   element.className = 'chart';
@@ -86,10 +113,8 @@ export const mountChart = (options: ChartOptions): ChartHandle => {
     dot.style.transform = `translate(${x}px, ${y}px)`;
     const ago = (values.length - 1 - hoverIndex) * options.intervalSeconds;
     tip.textContent = `${options.format(value)} · ${formatTimeAgo(ago)}`;
-    // Keep the label inside the chart: it flips to the left near the right edge.
-    const flip = x > box.width / 2;
-    tip.style.left = flip ? '' : `${x + 8}px`;
-    tip.style.right = flip ? `${box.width - x + 8}px` : '';
+    const left = placeTip({ x, tipWidth: tip.offsetWidth, chartLeft: box.left, chartWidth: box.width, frameWidth: document.documentElement.clientWidth });
+    tip.style.left = `${left}px`;
   };
 
   const hoverAt = (clientX: number): void => {

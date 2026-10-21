@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { Window, type DOMRect, type HTMLElement } from 'happy-dom';
-import type { mountChart } from './chart.ts';
+import { placeTip, type mountChart } from './chart.ts';
 import { formatTimeAgo } from './format.ts';
 
 type TestChart = Omit<ReturnType<typeof mountChart>, 'element'> & { element: HTMLElement };
@@ -23,6 +23,20 @@ const build = await Bun.build({
 });
 if (!build.success) throw new Error('Could not build the chart test');
 const script = await build.outputs[0]!.text();
+
+// A 50px chart 92px into a 260px frame, like the status line, and a 90px label.
+const narrow = { tipWidth: 90, chartLeft: 92, chartWidth: 50, frameWidth: 260 };
+
+test.each([
+  ['beside the cursor on the right in the left half', { ...narrow, x: 10 }, 18],
+  ['beside the cursor on the left past the middle', { ...narrow, x: 40 }, -58],
+  ['on the right when the left side leaves the frame', { ...narrow, chartLeft: 20, x: 40 }, 48],
+  ['on the left when the right side leaves the frame', { ...narrow, chartLeft: 200, x: 10 }, -88],
+  ['over the cursor, inside the frame, when neither side fits', { ...narrow, frameWidth: 120, chartLeft: 20, x: 40 }, -16],
+  ['flush left when wider than the frame', { ...narrow, frameWidth: 80, x: 10 }, -88],
+])('hover label %s', (_, placement, left) => {
+  expect(placeTip(placement)).toBe(left);
+});
 
 test.each([0, 1, 2, 16, 31, 60, 61, 62, 1799, 1800])('adaptive chart with %i samples', async (count) => {
   const window = new Window();
