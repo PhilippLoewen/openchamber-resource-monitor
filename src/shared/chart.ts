@@ -14,6 +14,7 @@ const svgNode = <K extends keyof SVGElementTagNameMap>(name: K, attributes: Reco
 };
 
 export interface ChartOptions {
+  label?: string;
   color: string;
   height: number;
   /** The most points shown at once. */
@@ -59,7 +60,13 @@ export const placeTip = ({ x, tipWidth, chartLeft, chartWidth, frameWidth }: Tip
 export const mountChart = (options: ChartOptions): ChartHandle => {
   const element = document.createElement('div');
   element.className = 'chart';
-  element.style.height = `${options.height}px`;
+  element.tabIndex = 0;
+  element.setAttribute('role', 'slider');
+  element.setAttribute('aria-label', `${options.label ?? 'Resource'} history`);
+  element.setAttribute('aria-orientation', 'horizontal');
+  element.setAttribute('aria-description', 'Use arrow keys to inspect readings, Home for the oldest and End for the newest.');
+  element.setAttribute('aria-valuemin', '0');
+  element.style.height = `${options.height / 14}rem`;
   const height = options.height;
   const svg = svgNode('svg', { viewBox: `0 0 ${WIDTH} ${height}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' });
   const id = `fill-${++gradientSeq}`;
@@ -81,12 +88,14 @@ export const mountChart = (options: ChartOptions): ChartHandle => {
   dot.style.background = options.color;
   const tip = document.createElement('div');
   tip.className = 'chart-tip';
+  tip.setAttribute('aria-hidden', 'true');
   element.append(svg, cursor, dot, tip);
 
   let values: readonly number[] = [];
   let max = 1;
   let hoverIndex: number | null = null;
   let pointerX: number | null = null;
+  let keyboardIndex: number | null = null;
 
   const minimumPoints = Math.ceil(120 / options.intervalSeconds) + 1;
   const spanFor = (count: number): number => Math.min(options.capacity, Math.max(minimumPoints, count));
@@ -100,6 +109,11 @@ export const mountChart = (options: ChartOptions): ChartHandle => {
   };
 
   const drawHover = (): void => {
+    const selected = hoverIndex ?? values.length - 1;
+    element.setAttribute('aria-valuemax', String(Math.max(0, values.length - 1)));
+    element.setAttribute('aria-valuenow', String(Math.max(0, selected)));
+    element.setAttribute('aria-disabled', String(values.length === 0));
+    element.setAttribute('aria-valuetext', values[selected] === undefined ? 'No readings yet' : `${options.format(values[selected]!)} · ${formatTimeAgo((values.length - 1 - selected) * options.intervalSeconds)}`);
     const value = hoverIndex === null ? undefined : values[hoverIndex];
     if (hoverIndex === null || value === undefined) {
       element.classList.remove('hovering');
@@ -136,7 +150,27 @@ export const mountChart = (options: ChartOptions): ChartHandle => {
   });
   element.addEventListener('pointerleave', () => {
     pointerX = null;
-    hoverIndex = null;
+    hoverIndex = keyboardIndex;
+    drawHover();
+  });
+  element.addEventListener('focus', () => {
+    keyboardIndex = values.length > 0 ? values.length - 1 : null;
+    hoverIndex = keyboardIndex;
+    drawHover();
+  });
+  element.addEventListener('blur', () => {
+    keyboardIndex = null;
+    if (pointerX === null) hoverIndex = null;
+    drawHover();
+  });
+  element.addEventListener('keydown', (event) => {
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key) || values.length === 0) return;
+    event.preventDefault();
+    const current = keyboardIndex ?? values.length - 1;
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? values.length - 1 : current + (event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? -1 : 1);
+    keyboardIndex = Math.max(0, Math.min(values.length - 1, next));
+    hoverIndex = keyboardIndex;
+    pointerX = null;
     drawHover();
   });
 
@@ -157,7 +191,13 @@ export const mountChart = (options: ChartOptions): ChartHandle => {
     }
     // A new point arrived under a still pointer: read the point now under it.
     if (pointerX !== null) hoverAt(pointerX);
+    else {
+      if (keyboardIndex !== null) keyboardIndex = values.length > 0 ? Math.min(keyboardIndex, values.length - 1) : null;
+      hoverIndex = keyboardIndex;
+      drawHover();
+    }
   };
 
+  drawHover();
   return { element, update };
 };

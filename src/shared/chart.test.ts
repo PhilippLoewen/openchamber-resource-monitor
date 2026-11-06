@@ -27,6 +27,46 @@ const script = await build.outputs[0]!.text();
 // A 50px chart 92px into a 260px frame, like the status line, and a 90px label.
 const narrow = { tipWidth: 90, chartLeft: 92, chartWidth: 50, frameWidth: 260 };
 
+test('chart history is labelled and inspectable with the keyboard', async () => {
+  const window = new Window();
+  try {
+    window.eval(script);
+    const charts = (window as unknown as {
+      testCharts: { mountChart: (...args: Parameters<typeof mountChart>) => TestChart };
+    }).testCharts;
+    const chart = charts.mountChart({ label: 'Memory', color: 'blue', height: 40, capacity: 1800, format: String, intervalSeconds: 2 });
+    window.document.body.append(chart.element);
+    chart.element.getBoundingClientRect = () => ({ left: 0, width: 300, height: 40 }) as DOMRect;
+    expect(chart.element.getAttribute('role')).toBe('slider');
+    expect(chart.element.getAttribute('aria-label')).toBe('Memory history');
+    expect(chart.element.getAttribute('aria-valuetext')).toBe('No readings yet');
+    chart.update([20, 40, 60], 100);
+    chart.element.focus();
+    const key = (value: string) => chart.element.dispatchEvent(new window.KeyboardEvent('keydown', { key: value, cancelable: true }));
+    expect(chart.element.getAttribute('aria-valuetext')).toBe('60 · now');
+    key('ArrowLeft');
+    expect(chart.element.getAttribute('aria-valuenow')).toBe('1');
+    expect(chart.element.getAttribute('aria-valuetext')).toBe(`40 · ${formatTimeAgo(2)}`);
+    expect(chart.element.querySelector('.chart-tip')!.textContent).toBe(`40 · ${formatTimeAgo(2)}`);
+    key('Home');
+    key('ArrowLeft');
+    expect(chart.element.getAttribute('aria-valuenow')).toBe('0');
+    key('End');
+    key('ArrowRight');
+    expect(chart.element.getAttribute('aria-valuenow')).toBe('2');
+    chart.update([70], 100);
+    expect(chart.element.getAttribute('aria-valuenow')).toBe('0');
+    expect(chart.element.getAttribute('aria-valuetext')).toBe('70 · now');
+    chart.element.blur();
+    expect(chart.element.classList.contains('hovering')).toBe(false);
+    chart.update([], 100);
+    expect(chart.element.getAttribute('aria-disabled')).toBe('true');
+    expect(chart.element.getAttribute('aria-valuetext')).toBe('No readings yet');
+  } finally {
+    await window.happyDOM.close();
+  }
+});
+
 test.each([
   ['beside the cursor on the right in the left half', { ...narrow, x: 10 }, 18],
   ['beside the cursor on the left past the middle', { ...narrow, x: 40 }, -58],

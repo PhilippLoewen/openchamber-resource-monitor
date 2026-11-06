@@ -31,7 +31,7 @@ const meter = (color: string, warns = false) => {
   };
 };
 
-const appChart = mountChart({ color: COLORS.app, height: 18, capacity: HISTORY_POINTS, format: formatBytes, intervalSeconds: POLL_MS / 1000 });
+const appChart = mountChart({ label: 'OpenChamber memory', color: COLORS.app, height: 18, capacity: HISTORY_POINTS, format: formatBytes, intervalSeconds: POLL_MS / 1000 });
 const appValue = el('span', 'value num', '–');
 const cpuMeter = meter(COLORS.cpu);
 const cpuValue = el('span', 'value num', '–');
@@ -51,6 +51,7 @@ const gpuLine = el('div', 'line', '', [el('span', 'what', 'GPU'), el('div', 'met
 const serversLine = el('div', 'line', '', [el('span', 'what', 'Dev servers'), ports, serversValue]);
 serversLine.hidden = true;
 const note = el('div', 'note', 'Reading…');
+note.setAttribute('role', 'status');
 root.append(note, appLine, cpuLine, memoryLine, gpuLine, serversLine);
 for (const line of [appLine, cpuLine, memoryLine, gpuLine]) line.hidden = true;
 
@@ -69,7 +70,10 @@ const render = (snapshot: Snapshot): void => {
   cpuMeter.set(system.cpu ?? 0);
   cpuValue.textContent = formatPercent(system.cpu);
   memoryMeter.set(percentOf(system.memoryUsed, system.memoryTotal));
+  const memoryPressure = percentOf(system.memoryUsed, system.memoryTotal) >= PRESSURE_PERCENT;
   memoryValue.textContent = formatUsage(system.memoryUsed, system.memoryTotal);
+  if (memoryPressure) memoryValue.append(el('span', 'sr-only', ', nearly full'));
+  memoryValue.title = memoryPressure ? 'Memory nearly full' : '';
   // No readable GPU: the line stays out, no note.
   const gpu = snapshot.gpu;
   if (gpu === null) {
@@ -82,6 +86,7 @@ const render = (snapshot: Snapshot): void => {
     gpuComputeMeter.set(gpu.utilization ?? 0);
     const memoryText = formatUsage(gpu.memoryUsed, gpu.memoryTotal);
     gpuValue.textContent = gpu.utilization !== null ? `${memoryText} · ${formatPercent(gpu.utilization)}` : memoryText;
+    if (percentOf(gpu.memoryUsed, gpu.memoryTotal) >= PRESSURE_PERCENT) gpuValue.append(el('span', 'sr-only', ', video memory nearly full'));
     const cards = gpu.devices.length > 1 ? 'GPUs' : 'GPU';
     gpuValue.title = gpu.utilization !== null
       ? `Video memory of the machine's NVIDIA ${cards} · ${formatPercent(gpu.utilization)} compute`

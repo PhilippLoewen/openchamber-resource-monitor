@@ -18,7 +18,7 @@ import {
   processLabel,
   setLocale,
 } from '../shared/format.ts';
-import { el } from '../shared/dom.ts';
+import { el, reconcileChildren } from '../shared/dom.ts';
 import { BASE_STYLE, PANEL_STYLE } from '../shared/style.ts';
 import { HISTORY_POINTS, type DevServer, type GroupId, type Job, type ProcessGroup, type ProcessRow, type Snapshot } from '../shared/snapshot.ts';
 
@@ -34,6 +34,7 @@ const INTERVAL_SECONDS = POLL_MS / 1000;
 // ----- Skeleton, built once -----
 
 const banner = el('div', 'banner');
+banner.setAttribute('role', 'status');
 banner.hidden = true;
 
 const hostName = el('div', 'host-name', 'This machine');
@@ -47,7 +48,7 @@ const gauge = (label: string, color: string, format: (value: number) => string, 
   const value = el('span', 'big num', '–');
   const side = el('span', 'sub num');
   const top = el('div', 'card-top', '', [el('span', half ? 'sub' : 'label', label), el('span', 'grow'), side]);
-  const chart = mountChart({ color, height: half ? 44 : 56, capacity: HISTORY_POINTS, format, intervalSeconds: INTERVAL_SECONDS });
+  const chart = mountChart({ label, color, height: half ? 44 : 56, capacity: HISTORY_POINTS, format, intervalSeconds: INTERVAL_SECONDS });
   const sub = el('div', 'sub num');
   const element = el('div', half ? 'gauge' : 'card', '', [top, value, chart.element, sub]);
   return { element, value, side, sub, chart };
@@ -78,7 +79,7 @@ const grid = el('div', 'grid', '', [cpu.element, memory.element, gpuCard]);
 
 const appValue = el('span', 'big num', '–');
 const appCpuValue = el('span', 'sub num');
-const appChart = mountChart({ color: COLORS.app, height: 44, capacity: HISTORY_POINTS, format: formatBytes, intervalSeconds: INTERVAL_SECONDS });
+const appChart = mountChart({ label: 'OpenChamber memory', color: COLORS.app, height: 44, capacity: HISTORY_POINTS, format: formatBytes, intervalSeconds: INTERVAL_SECONDS });
 const appStack = el('div', 'stack');
 const appLegend = el('div', 'legend');
 const appCard = el('div', 'card', '', [
@@ -132,15 +133,17 @@ let refresh: () => void = () => undefined;
 const stopButton = (label: string, question: string, target: StopRequest): HTMLButtonElement => {
   const button = el('button', 'stop', label);
   button.type = 'button';
+  button.dataset.key = JSON.stringify([target, question]);
+  button.setAttribute('aria-label', `${label}: ${question.replace(/\?$/, '')}`);
   let armed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const disarm = (): void => {
     armed = false;
     button.classList.remove('armed');
     button.textContent = label;
+    button.setAttribute('aria-label', `${label}: ${question.replace(/\?$/, '')}`);
   };
   button.addEventListener('click', (event) => {
-    // Inside a summary or a clickable row, the click is the button's alone.
     event.preventDefault();
     event.stopPropagation();
     if (button.disabled) return;
@@ -148,6 +151,7 @@ const stopButton = (label: string, question: string, target: StopRequest): HTMLB
       armed = true;
       button.classList.add('armed');
       button.textContent = question;
+      button.setAttribute('aria-label', question);
       clearTimeout(timer);
       timer = setTimeout(disarm, 4_000);
       return;
@@ -155,7 +159,10 @@ const stopButton = (label: string, question: string, target: StopRequest): HTMLB
     clearTimeout(timer);
     button.disabled = true;
     button.textContent = 'Stopping…';
+    button.setAttribute('aria-label', `Stopping… ${question.replace(/\?$/, '')}`);
     void requestStop(host, target).then((ok) => {
+      button.disabled = false;
+      disarm();
       if (!ok) showStopError();
       refresh();
     });
@@ -179,6 +186,7 @@ const textBlock = (title: string, detail: string): HTMLElement => {
 const processRow = (process: ProcessRow, role: 'root' | 'self' | 'other', className = 'row'): HTMLElement => {
   const { title, detail } = processLabel(process, role);
   const row = el('div', className, '', [textBlock(title, detail), actionCell(), cpuCell(process.cpu), memoryCell(process.memory)]);
+  row.dataset.key = `process:${process.pid}:${process.name}`;
   row.title = `${process.name} · pid ${process.pid}${process.command ? `\n${process.command}` : ''}`;
   return row;
 };
@@ -196,22 +204,18 @@ const jobRow = (job: Job, stoppable: boolean): HTMLElement => {
   line.classList.toggle('open', open);
   // Unfolded, commands wrap in full instead of ending in an ellipsis.
   const wrapper = el('div', open ? 'job-wrap open' : 'job-wrap', '', [line]);
+  wrapper.dataset.key = `job:${job.pid}:${job.name}`;
   if (foldable) {
-    line.tabIndex = 0;
-    line.setAttribute('role', 'button');
-    line.setAttribute('aria-expanded', String(open));
+    const disclosure = el('button', 'who disclosure', '', [...line.firstElementChild!.children]);
+    disclosure.type = 'button';
+    disclosure.setAttribute('aria-expanded', String(open));
+    line.firstElementChild!.replaceWith(disclosure);
     const toggle = (): void => {
       if (openJobs.has(job.pid)) openJobs.delete(job.pid);
       else openJobs.add(job.pid);
       if (lastSnapshot) render(lastSnapshot);
     };
-    line.addEventListener('click', toggle);
-    line.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        toggle();
-      }
-    });
+    disclosure.addEventListener('click', toggle);
   }
   if (open) {
     const members = el('div', 'members', '', job.members.map((member) => processRow(member, 'other', 'row member')));
@@ -250,25 +254,18 @@ const groupBlock = (group: ProcessGroup, roleOf: (row: ProcessRow) => 'root' | '
   const stopAll = group.id === 'terminals' && group.jobs.length > 0
     ? stopButton('Stop all', 'Stop everything running in the terminal?', { kind: 'terminals' })
     : undefined;
-  const name = el('span', 'gname', '', [dot, el('b', '', GROUP_LABELS[group.id]), el('span', 'count', String(group.count))]);
+  const name = el('button', 'gname disclosure', '', [dot, el('b', '', GROUP_LABELS[group.id]), el('span', 'count', String(group.count))]);
+  name.type = 'button';
   const collapsed = collapsedGroups.has(group.id);
   const header = el('div', collapsed ? 'group-head foldable' : 'group-head foldable open', '', [name, actionCell(stopAll), cpuCell(group.cpu), memoryCell(group.memory)]);
-  header.tabIndex = 0;
-  header.setAttribute('role', 'button');
-  header.setAttribute('aria-expanded', String(!collapsed));
+  name.setAttribute('aria-expanded', String(!collapsed));
   const toggle = (): void => {
     if (collapsedGroups.has(group.id)) collapsedGroups.delete(group.id);
     else collapsedGroups.add(group.id);
     saveCollapsed();
     if (lastSnapshot) render(lastSnapshot);
   };
-  header.addEventListener('click', toggle);
-  header.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      toggle();
-    }
-  });
+  name.addEventListener('click', toggle);
   // Terminal jobs can be stopped; an agent's job only while it serves a port,
   // since OpenCode's provider CLIs and MCP servers are jobs too.
   const stoppable = (job: Job): boolean => group.id === 'terminals' || (group.id === 'opencode' && job.ports.length > 0);
@@ -278,6 +275,7 @@ const groupBlock = (group: ProcessGroup, roleOf: (row: ProcessRow) => 'root' | '
     ...group.jobs.map((job) => jobRow(job, stoppable(job))),
   ]);
   block.style.setProperty('--group-color', COLORS[group.id]);
+  block.dataset.key = group.id;
   return block;
 };
 
@@ -289,6 +287,7 @@ const serverRow = (server: DevServer): HTMLElement => {
   const detail = server.job?.title ?? '';
   if (detail) who.append(el('span', 'pdetail', detail));
   const row = el('div', 'row server', '', [who, actionCell(stop), cpuCell(server.cpu), memoryCell(server.memory)]);
+  row.dataset.key = `server:${server.pid}:${server.executable}`;
   row.title = `pid ${server.pid}${server.command ? `\n${server.command}` : ''}`;
   return row;
 };
@@ -342,7 +341,7 @@ function showStopError(): void {
 const showMemory = (target: ReturnType<typeof gauge>, used: number, total: number, history: readonly number[]): void => {
   const share = percentOf(used, total);
   target.value.textContent = formatBytes(used);
-  target.side.textContent = formatPercent(share);
+  target.side.textContent = `${share >= PRESSURE_PERCENT ? 'Nearly full · ' : ''}${formatPercent(share)}`;
   target.side.classList.toggle('pressure', share >= PRESSURE_PERCENT);
   target.sub.textContent = `of ${formatBytes(total)} · ${formatBytes(Math.max(0, total - used))} free`;
   target.chart.update(history, total);
@@ -431,18 +430,18 @@ const render = (snapshot: Snapshot): void => {
   }));
 
   serversCount.textContent = snapshot.servers.length > 0 ? String(snapshot.servers.length) : '';
-  serversList.replaceChildren(...snapshot.servers.map(serverRow));
+  reconcileChildren(serversList, snapshot.servers.map(serverRow));
   serversList.hidden = snapshot.servers.length === 0;
   serversEmpty.hidden = snapshot.servers.length > 0;
 
   const roleOf = (row: ProcessRow): 'root' | 'self' | 'other' => (row.pid === app.rootPid ? 'root' : row.label === 'Resource Monitor' && row.ppid === app.rootPid ? 'self' : 'other');
-  groupsBox.replaceChildren(...app.groups.map((group) => groupBlock(group, roleOf)));
+  reconcileChildren(groupsBox, app.groups.map((group) => groupBlock(group, roleOf)));
   // Folded state for jobs that ended would only grow.
   const livePids = new Set(app.groups.flatMap((group) => group.jobs.map((job) => job.pid)));
   for (const pid of openJobs) if (!livePids.has(pid)) openJobs.delete(pid);
 
   outsideSection.hidden = snapshot.outside.length === 0;
-  outsideBox.replaceChildren(...snapshot.outside.map((row) => processRow(row, 'other')));
+  reconcileChildren(outsideBox, snapshot.outside.map((row) => processRow(row, 'other')));
 
   problems = snapshot.warnings.map((warning) => WARNING_TEXT[warning]);
   updateBanner();

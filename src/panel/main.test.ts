@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { Window, type DOMRect, type HTMLElement } from 'happy-dom';
 
 import { Sampler } from '../service/sampler.ts';
-import type { Snapshot } from '../shared/snapshot.ts';
+import type { Job, Snapshot } from '../shared/snapshot.ts';
 
 const snapshot = async (): Promise<Snapshot> => new Sampler({
   list: async () => [{ pid: 100, ppid: 1, name: 'OpenChamber', memory: 500_000_000, cpuSeconds: 1 }],
@@ -40,6 +40,95 @@ const build = await Bun.build({
 });
 if (!build.success) throw new Error('Could not build the panel test');
 const panel = await build.outputs[0]!.text();
+
+test('polling preserves disclosure focus, stop confirmation and pending requests', async () => {
+  const body = await snapshot();
+  const job: Job = {
+    pid: 200, name: 'bun', title: 'bun run dev', command: 'bun run dev', cpu: 2, memory: 1_000_000,
+    ports: [8089], count: 2,
+    members: [{ pid: 201, ppid: 200, name: 'node', label: 'vite', command: 'vite', cpu: 2, memory: 1_000_000, ports: [8089] }],
+  };
+  body.app.groups.push({ id: 'terminals', cpu: 2, memory: job.memory, count: 2, processes: [], jobs: [job] });
+  // The fixture sampler may already include an empty terminal group.
+  body.app.groups = body.app.groups.filter((group) => group.id !== 'terminals' || group.jobs.length > 0);
+  const window = new Window();
+  try {
+    window.document.body.innerHTML = '<div id="root"></div>';
+    const root = window.document.querySelector<HTMLElement>('#root')!;
+    root.getBoundingClientRect = () => ({ width: 700 }) as DOMRect;
+    let tick: () => void = () => undefined;
+    let finishStop: (result: { status: number }) => void = () => undefined;
+    let stops = 0;
+    Object.assign(window, {
+      setInterval: (callback: () => void) => { tick = callback; return 1; },
+      testHost: {
+        onReady: (ready: (context: object) => void) => ready({}),
+        serviceRequest: async ({ method }: { method: string }) => {
+          if (method === 'POST') {
+            stops += 1;
+            return new Promise((resolve) => { finishStop = resolve; });
+          }
+          return { status: 200, body: JSON.stringify(body) };
+        },
+      },
+    });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    window.eval(panel);
+    await settle();
+    const disclosure = root.querySelector<HTMLElement>('.job .disclosure')!;
+    expect(disclosure.tagName).toBe('BUTTON');
+    expect(disclosure.querySelector('.stop')).toBeNull();
+    disclosure.focus();
+    tick();
+    await settle();
+    expect(window.document.activeElement).toBe(disclosure);
+    expect(root.querySelector('.job .disclosure')).toBe(disclosure);
+    disclosure.click();
+    expect(disclosure.getAttribute('aria-expanded')).toBe('true');
+    expect(root.querySelector('.member')).not.toBeNull();
+    expect(window.document.activeElement).toBe(disclosure);
+
+    const stop = root.querySelector<HTMLElement>('.job .stop')!;
+    stop.focus();
+    stop.click();
+    expect(stop.textContent).toBe('Stop bun run dev?');
+    expect(disclosure.getAttribute('aria-expanded')).toBe('true');
+    job.memory = 2_000_000;
+    // Insert a job before the focused one, exercising keyed movement too.
+    body.app.groups.find((group) => group.id === 'terminals')!.jobs.unshift({ ...job, pid: 300, title: 'other job' });
+    tick();
+    await settle();
+    expect(stop.isConnected).toBe(true);
+    expect(window.document.activeElement).toBe(stop);
+    expect(stop.textContent).toBe('Stop bun run dev?');
+    expect(stop.closest('.job')!.textContent).toContain('2 MB');
+    stop.click();
+    expect(stops).toBe(1);
+    expect(stop.textContent).toBe('Stopping…');
+    tick();
+    await settle();
+    expect(stop.hasAttribute('disabled')).toBe(true);
+    expect(stop.textContent).toBe('Stopping…');
+    finishStop({ status: 403 });
+    await settle();
+    expect(stop.hasAttribute('disabled')).toBe(false);
+    expect(stop.textContent).toBe('Stop');
+    expect(root.querySelector('.banner')!.textContent).toContain('Could not stop');
+    stop.click();
+    expect(stop.textContent).toBe('Stop bun run dev?');
+    job.name = 'node';
+    tick();
+    await settle();
+    expect(stop.isConnected).toBe(false);
+    expect(root.querySelectorAll('.job .stop.armed').length).toBe(0);
+    body.app.groups.find((group) => group.id === 'terminals')!.jobs = [];
+    tick();
+    await settle();
+    expect(stop.isConnected).toBe(false);
+  } finally {
+    await window.happyDOM.close();
+  }
+});
 
 test.each(['current', 'without-processes', 'without-compute-history', 'without-gpu', 'render-error', 'connection-error'] as const)('panel snapshot handling: %s', async (version) => {
   const body = await snapshot();
