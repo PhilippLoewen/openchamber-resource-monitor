@@ -42,13 +42,14 @@ const gpuMemoryMeter = meter(COLORS.gpu, true);
 const gpuComputeMeter = meter(COLORS.gpu);
 const gpuValue = el('span', 'value num', '–');
 const ports = el('div', 'ports');
-const serversValue = el('span', 'value num');
+const serversValue = el('span', 'note num');
 
 const appLine = el('div', 'line', '', [el('span', 'what', 'OpenChamber'), appChart.element, appValue]);
 const cpuLine = el('div', 'line', '', [el('span', 'what', 'CPU'), cpuMeter.element, cpuValue]);
 const memoryLine = el('div', 'line', '', [el('span', 'what', 'Memory'), memoryMeter.element, memoryValue]);
 const gpuLine = el('div', 'line', '', [el('span', 'what', 'GPU'), el('div', 'meters', '', [gpuMemoryMeter.element, gpuComputeMeter.element]), gpuValue]);
-const serversLine = el('div', 'line', '', [el('span', 'what', 'Dev servers'), ports, serversValue]);
+// Ports take the meter and value columns together; a count of the rest follows them.
+const serversLine = el('div', 'line', '', [el('span', 'what', 'Dev servers'), ports]);
 serversLine.hidden = true;
 const note = el('div', 'note', 'Reading…');
 note.setAttribute('role', 'status');
@@ -94,8 +95,8 @@ const render = (snapshot: Snapshot): void => {
   }
   const listening = [...new Set(snapshot.servers.flatMap((server) => server.ports))].sort((a, b) => a - b);
   serversLine.hidden = listening.length === 0 || processesMissing;
-  ports.replaceChildren(...listening.slice(0, 6).map((port) => el('span', 'port', `:${port}`)));
   serversValue.textContent = listening.length > 6 ? `+${listening.length - 6}` : '';
+  ports.replaceChildren(...listening.slice(0, 6).map((port) => el('span', 'port', `:${port}`)), ...(listening.length > 6 ? [serversValue] : []));
 };
 
 // The host sizes the frame to this, up to its limit.

@@ -31,6 +31,8 @@ document.head.append(style);
 
 const INTERVAL_SECONDS = POLL_MS / 1000;
 
+const nowrap = (text: string): HTMLElement => el('span', 'nowrap', text);
+
 // ----- Skeleton, built once -----
 
 const banner = el('div', 'banner');
@@ -44,22 +46,23 @@ const head = el('div', 'head');
 head.append(el('div', 'titles', '', [hostName, hostMeta]), live);
 
 /** A label, a big value and its history: a card of its own, or one half of the GPU card. */
-const gauge = (label: string, color: string, format: (value: number) => string, half = false) => {
+// A memory chart stays high most of the time; a lighter fill keeps it from reading as a solid block.
+const gauge = (label: string, color: string, format: (value: number) => string, half = false, fillOpacity?: number) => {
   const value = el('span', 'big num', '–');
   const side = el('span', 'sub num');
   const top = el('div', 'card-top', '', [el('span', half ? 'sub' : 'label', label), el('span', 'grow'), side]);
-  const chart = mountChart({ label, color, height: half ? 44 : 56, capacity: HISTORY_POINTS, format, intervalSeconds: INTERVAL_SECONDS });
+  const chart = mountChart({ label, color, height: half ? 44 : 56, capacity: HISTORY_POINTS, format, intervalSeconds: INTERVAL_SECONDS, fillOpacity });
   const sub = el('div', 'sub num');
   const element = el('div', half ? 'gauge' : 'card', '', [top, value, chart.element, sub]);
-  return { element, value, side, sub, chart };
+  return { element, value, side, sub, chart, color };
 };
 
 const cpu = gauge('CPU', COLORS.cpu, formatPercent);
-const memory = gauge('Memory', COLORS.memory, formatBytes);
+const memory = gauge('Memory', COLORS.memory, formatBytes, false, 0.16);
 
 // The GPU spans the grid: video memory and compute side by side, each with
 // its own history, then the cards and the processes holding the memory.
-const vram = gauge('Video memory', COLORS.gpu, formatBytes, true);
+const vram = gauge('Video memory', COLORS.gpu, formatBytes, true, 0.16);
 const compute = gauge('Compute', COLORS.gpu, formatPercent, true);
 const gpuName = el('span', 'sub device');
 // One row per card, only when there is more than one to break down.
@@ -99,21 +102,21 @@ const serversCount = el('span', 'count');
 const serversList = el('div', 'list');
 const serversEmpty = el('div', 'empty', 'No dev servers right now. Servers started by an agent, a project action, or the terminal show up here with their ports.');
 const serversSection = el('section', 'section', '', [
-  el('div', 'section-head', '', [el('span', 'label', 'Dev servers'), serversCount]),
+  el('div', 'section-head', '', [el('h2', 'section-title', 'Dev servers'), serversCount]),
   serversList,
   serversEmpty,
 ]);
 
 const groupsBox = el('div', 'list');
 const processesSection = el('section', 'section', '', [
-  el('div', 'section-head', '', [el('span', 'label', 'Processes')]),
+  el('div', 'section-head', '', [el('h2', 'section-title', 'Processes')]),
   columns(),
   groupsBox,
 ]);
 
 const outsideBox = el('div', 'list');
 const outsideSection = el('section', 'section', '', [
-  el('div', 'section-head', '', [el('span', 'label', 'OpenCode outside OpenChamber')]),
+  el('div', 'section-head', '', [el('h2', 'section-title', 'OpenCode outside OpenChamber')]),
   outsideBox,
 ]);
 outsideSection.hidden = true;
@@ -281,11 +284,13 @@ const groupBlock = (group: ProcessGroup, roleOf: (row: ProcessRow) => 'root' | '
 
 const serverRow = (server: DevServer): HTMLElement => {
   const ports = server.ports.map((port) => el('span', 'port', `:${port}`));
-  const title = el('div', 'title-line', '', [...ports, el('span', 'pname strong', server.name), el('span', 'origin', SERVER_ORIGIN[server.group])]);
+  // Ports wrap inside the name cell; who started it rides on the detail line, clear of Stop.
+  const title = el('div', 'title-line ports-line', '', [el('span', 'port-set', '', ports), el('span', 'pname strong', server.name)]);
   const stop = server.job ? stopButton('Stop', `Stop ${server.job.title}?`, { kind: 'job', pid: server.job.pid, name: server.job.name }) : undefined;
   const who = el('div', 'who', '', [title]);
-  const detail = server.job?.title ?? '';
-  if (detail) who.append(el('span', 'pdetail', detail));
+  const detail = el('span', 'pdetail', '', [el('span', 'origin', SERVER_ORIGIN[server.group])]);
+  if (server.job) detail.append(el('span', '', server.job.title));
+  who.append(detail);
   const row = el('div', 'row server', '', [who, actionCell(stop), cpuCell(server.cpu), memoryCell(server.memory)]);
   row.dataset.key = `server:${server.pid}:${server.executable}`;
   row.title = `pid ${server.pid}${server.command ? `\n${server.command}` : ''}`;
@@ -337,28 +342,37 @@ function showStopError(): void {
   updateBanner();
 }
 
-/** Memory and video memory read alike: used, its share in the warning colour once nearly full, and what is free. */
+/**
+ * Memory and video memory read alike: used, its share, and what is free. Once nearly full the share,
+ * the chart line and a "Nearly full" in the caption turn to the warning colour.
+ */
 const showMemory = (target: ReturnType<typeof gauge>, used: number, total: number, history: readonly number[]): void => {
   const share = percentOf(used, total);
+  const pressure = share >= PRESSURE_PERCENT;
   target.value.textContent = formatBytes(used);
-  target.side.textContent = `${share >= PRESSURE_PERCENT ? 'Nearly full · ' : ''}${formatPercent(share)}`;
-  target.side.classList.toggle('pressure', share >= PRESSURE_PERCENT);
-  target.sub.textContent = `of ${formatBytes(total)} · ${formatBytes(Math.max(0, total - used))} free`;
+  target.side.textContent = formatPercent(share);
+  target.side.classList.toggle('pressure', pressure);
+  const free = [nowrap(`${formatBytes(Math.max(0, total - used))} free`), ' ', nowrap(`of ${formatBytes(total)}`)];
+  target.sub.replaceChildren(...(pressure ? [el('span', 'pressure nowrap', 'Nearly full'), ' · ', ...free] : free));
+  target.chart.setColor(pressure ? COLORS.pressure : target.color);
   target.chart.update(history, total);
 };
+
+/** Phrases joined by " · " that wrap only between each other, never inside "16-Core" or "59.6 GB". */
+const phrases = (parts: string[]): (Node | string)[] => parts.flatMap((part, index) => (index === 0 ? [nowrap(part)] : [' · ', nowrap(part)]));
 
 const render = (snapshot: Snapshot): void => {
   lastSnapshot = snapshot;
   const { system, app, gpu } = snapshot;
 
   hostName.textContent = system.hostname;
-  hostMeta.textContent = [platformName(system.platform), system.arch, system.cpuModel, `up ${formatUptime(system.uptimeSeconds)}`].filter(Boolean).join(' · ');
+  hostMeta.replaceChildren(...phrases([platformName(system.platform), system.arch, `up ${formatUptime(system.uptimeSeconds)}`, system.cpuModel].filter(Boolean)));
   live.textContent = `Live · every ${INTERVAL_SECONDS} s`;
   live.classList.remove('stale');
 
   cpu.value.textContent = formatPercent(system.cpu);
   cpu.side.textContent = `${system.cores} cores`;
-  cpu.sub.textContent = system.load ? `Load ${system.load.map((value) => value.toFixed(2)).join(' · ')}` : 'All cores together';
+  cpu.sub.replaceChildren(...(system.load ? [nowrap(`Load ${system.load.map((value) => value.toFixed(2)).join(' · ')}`)] : ['All cores together']));
   cpu.chart.update(snapshot.history.system.cpu, 100);
 
   showMemory(memory, system.memoryUsed, system.memoryTotal, snapshot.history.system.memory);
@@ -372,7 +386,7 @@ const render = (snapshot: Snapshot): void => {
     gpuName.textContent = multiCard ? `${gpu.devices.length} cards` : gpu.devices[0]?.name ?? '';
     showMemory(vram, gpu.memoryUsed, gpu.memoryTotal, snapshot.history.gpu.memory);
     compute.value.textContent = formatPercent(gpu.utilization);
-    compute.sub.textContent = gpu.utilization === null ? 'Not reported by the driver' : multiCard ? 'The busiest card' : 'Of the card';
+    compute.sub.textContent = gpu.utilization === null ? 'Not reported by the driver' : multiCard ? 'Busiest card' : 'Whole card';
     // A service kept alive across an update may not report compute history yet.
     compute.chart.update(snapshot.history.gpu.utilization ?? [], 100);
     if (multiCard) {
@@ -394,13 +408,12 @@ const render = (snapshot: Snapshot): void => {
     if (gpuProcesses.length > 0) {
       gpuProcList.hidden = false;
       gpuProcList.replaceChildren(...gpuProcesses.map((process) => {
-        // What OpenChamber started wears its group's dot and name; the rest is the machine's.
+        // What OpenChamber started is tagged with its group after the name, so every name starts in line.
         const name = el('span', 'name', executableName(process.name) || `process ${process.pid}`);
         if (process.group !== null) {
           const dot = el('span', 'dot');
           dot.style.background = COLORS[process.group];
-          name.prepend(dot);
-          name.append(el('span', 'owner', GROUP_LABELS[process.group]));
+          name.append(el('span', 'owner', '', [dot, el('span', '', GROUP_LABELS[process.group])]));
         }
         const fill = el('span');
         fill.style.width = `${Math.min(100, percentOf(process.memory, gpu.memoryTotal))}%`;
@@ -423,7 +436,7 @@ const render = (snapshot: Snapshot): void => {
     swatch.style.background = groupColor(group.id);
     return el('div', 'legend-row', '', [
       swatch,
-      el('span', 'name', GROUP_LABELS[group.id], [el('span', 'muted', ` · ${group.count} ${group.count === 1 ? 'process' : 'processes'}`)]),
+      el('span', 'name', GROUP_LABELS[group.id], [el('span', 'muted legend-count', ` · ${group.count} ${group.count === 1 ? 'process' : 'processes'}`)]),
       el('span', 'value num muted', formatPercent(group.cpu)),
       el('span', 'value num', formatBytes(group.memory)),
     ]);

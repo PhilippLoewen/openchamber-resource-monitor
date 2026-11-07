@@ -44,7 +44,9 @@ export const PANEL_STYLE = `
   .head { display: flex; align-items: flex-start; gap: 8px; }
   .head .titles { min-width: 0; flex: 1; }
   .host-name { font-size: .928571rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .host-meta { color: var(--oc-muted); font-size: .785714rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .host-meta { color: var(--oc-muted); font-size: .785714rem; }
+  .nowrap { white-space: nowrap; }
+  .host-meta .nowrap { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
   .live { display: inline-flex; align-items: center; gap: .428571rem; color: var(--oc-muted); font-size: .785714rem; white-space: nowrap; padding-top: 2px; }
   .live::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--oc-success); }
   .live.stale::before { background: var(--oc-muted); }
@@ -55,8 +57,12 @@ export const PANEL_STYLE = `
   /* Cards are flat and set apart by tone, like the app's tiles: no border. */
   .card { min-width: 0; display: flex; flex-direction: column; gap: .571429rem; padding: .857143rem;
     border-radius: var(--oc-radius); background: color-mix(in srgb, var(--oc-fg) 4%, transparent); }
-  .card-top { display: flex; align-items: baseline; flex-wrap: wrap; gap: .571429rem; }
-  .label { font-size: .785714rem; font-weight: 600; letter-spacing: .02em; color: var(--oc-muted); text-transform: uppercase; }
+  /* One line whatever the width, so gauges side by side keep their values and charts level. */
+  .card-top { display: flex; align-items: baseline; gap: .571429rem; white-space: nowrap; }
+  .card-top > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* Three heading levels: a card's label (small, muted) < a group's heading < a section's title. */
+  .label { font-size: .785714rem; font-weight: 600; color: var(--oc-muted); }
+  .section-title { margin: 0; font-size: 1rem; font-weight: 650; line-height: 1.3; color: var(--oc-fg); }
   .big { font-size: 1.571429rem; font-weight: 600; line-height: 1.1; letter-spacing: -.01em; }
   .card-top .grow { flex: 1; }
   .sub { color: var(--oc-muted); font-size: .785714rem; }
@@ -70,8 +76,7 @@ export const PANEL_STYLE = `
   .legend-row .value { text-align: right; min-width: 4rem; }
   /* A process row: no swatch, one value instead of two, and its share of the card's memory underneath. */
   .legend-row.proc { grid-template-columns: minmax(0, 1fr) auto; row-gap: 3px; }
-  .legend-row.proc .dot { display: inline-block; margin-right: 6px; vertical-align: 1px; }
-  .legend-row.proc .owner { margin-left: .428571rem; color: var(--oc-muted); font-size: .785714rem; }
+  .legend-row.proc .owner { display: inline-flex; align-items: center; gap: 4px; margin-left: .571429rem; color: var(--oc-muted); font-size: .785714rem; }
   .share { grid-column: 1 / -1; height: 3px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--oc-fg) 8%, transparent); }
   .share > span { display: block; height: 100%; border-radius: 2px; transition: width .4s ease; }
   /* The GPU card spans the grid; its two gauges sit side by side and stack when narrow. */
@@ -80,13 +85,24 @@ export const PANEL_STYLE = `
   .device { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pressure { color: var(--oc-warning-text, var(--oc-warning)); font-weight: 600; }
   .section { display: flex; flex-direction: column; gap: 6px; }
-  .section-head { display: flex; align-items: baseline; gap: 8px; padding: 0 2px; }
+  .section-head { display: flex; align-items: baseline; gap: 8px; padding: .285714rem 2px 0; }
   .section-head .grow { flex: 1; }
   .empty { color: var(--oc-muted); padding: 6px 2px; }
-  .origin { font-size: .714286rem; padding: 0 .357143rem; border-radius: 4px; line-height: 1.142857rem; background: color-mix(in srgb, var(--oc-fg) 6%, transparent); color: var(--oc-muted); flex: none; }
+  .origin { display: inline-block; margin-right: .428571rem; font: .714286rem/1.142857rem var(--oc-font); padding: 0 .357143rem; border-radius: 4px; background: color-mix(in srgb, var(--oc-fg) 6%, transparent); color: var(--oc-muted); }
+  /* A server's ports wrap within its name cell rather than push into the action column. */
+  .ports-line { flex-wrap: wrap; row-gap: 3px; }
+  .port-set { flex: none; max-width: 100%; display: inline-flex; flex-wrap: wrap; gap: 4px; }
+  .ports-line .pname.strong { max-width: 100%; }
   /* Lists sit on the panel itself, grouped by space: lines only under the column header and between groups. */
   .list { display: flex; flex-direction: column; }
   .cols, .row, .group-head { display: grid; grid-template-columns: minmax(0, 1fr) auto 4rem 5.142857rem; align-items: center; column-gap: .571429rem; }
+  /* In a narrow rail the numbers give up their slack so names and ports keep room beside Stop. */
+  @media (max-width: 340px) {
+    .cols, .row, .group-head { grid-template-columns: minmax(0, 1fr) auto 3.285714rem 4.285714rem; column-gap: .428571rem; }
+    /* The process counts are in the Processes list below; the footprint legend keeps just the names. */
+    .legend-count { display: none; }
+    .legend-row .value { min-width: 3rem; }
+  }
   .action { display: flex; align-items: center; justify-content: flex-end; }
   .action:empty { display: block; }
   .cols { padding: 0 2px 4px; color: var(--oc-muted); font-size: .785714rem; border-bottom: 1px solid var(--oc-border); }
@@ -102,8 +118,9 @@ export const PANEL_STYLE = `
     border-left: 2px solid color-mix(in srgb, var(--group-color, var(--oc-border)) 40%, transparent); }
   .group > .row { padding-top: 5px; padding-bottom: 5px; }
   .group > .job-wrap > .row { padding: 5px 2px; }
-  .group .row .cell { color: color-mix(in srgb, var(--oc-fg) 80%, transparent); }
-  .group .row .cell.quiet { color: var(--oc-muted); }
+  /* Full strength is for group totals; every row's numbers sit a step back. */
+  .row .cell { color: color-mix(in srgb, var(--oc-fg) 80%, transparent); }
+  .row .cell.quiet { color: var(--oc-muted); }
   .gname { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .gname b { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .count { color: var(--oc-muted); font-weight: 400; }
@@ -131,13 +148,15 @@ export const PANEL_STYLE = `
   .row.member .pdetail { font-size: .75rem; }
   .group .row.member .cell { color: var(--oc-muted); }
   .more { color: var(--oc-muted); padding: 2px 2px 4px; font-size: .785714rem; }
-  /* Stop is a text button: no fill, it only changes colour, and asks once before acting. */
+  /* Stop is a quiet, borderless button: a faint tint marks it as one, it turns to the error colour
+     on hover, and asks once before acting. */
   .stop { flex: none; min-height: 1.714286rem; min-width: 1.714286rem; max-width: 7rem; padding: .142857rem .285714rem;
-    border: 0; border-radius: 4px; background: none; font: .785714rem/1.4 var(--oc-font); color: var(--oc-muted); cursor: pointer; }
-  .stop:hover, .stop:focus-visible { color: var(--oc-error-text, var(--oc-error)); }
-  .stop.armed { color: var(--oc-error-text, var(--oc-error)); font-weight: 600; }
+    border: 0; border-radius: 4px; background: color-mix(in srgb, var(--oc-fg) 6%, transparent);
+    font: .785714rem/1.4 var(--oc-font); color: color-mix(in srgb, var(--oc-fg) 75%, transparent); cursor: pointer; }
+  .stop:hover, .stop:focus-visible, .stop.armed { color: var(--oc-error-text, var(--oc-error)); background: color-mix(in srgb, var(--oc-error) 10%, transparent); }
+  .stop.armed { font-weight: 600; }
   .stop:disabled { cursor: default; opacity: .6; }
-  .stop:active:not(:disabled) { background: color-mix(in srgb, var(--oc-error) 12%, transparent); }
+  .stop:active:not(:disabled) { background: color-mix(in srgb, var(--oc-error) 16%, transparent); }
   /* The tint says warning or error; no border. */
   .banner { padding: 8px 12px; border-radius: var(--oc-radius);
     background: color-mix(in srgb, var(--oc-warning) 10%, transparent); color: var(--oc-warning-text, var(--oc-fg)); }
@@ -149,8 +168,10 @@ export const PANEL_STYLE = `
 
 export const STATUS_STYLE = `
   html, body { overflow: hidden; }
-  #root { display: flex; flex-direction: column; gap: 6px; padding: 2px 0 4px; }
-  .line { display: grid; grid-template-columns: 6rem minmax(0, 1fr) auto; align-items: center; gap: .571429rem; min-height: 1.285714rem; }
+  /* Lines share the root's columns, so every meter starts and ends at the same x. */
+  #root { display: grid; grid-template-columns: 6rem minmax(0, 1fr) auto; gap: 6px .571429rem; padding: 2px 0 4px; }
+  #root > * { grid-column: 1 / -1; }
+  .line { display: grid; grid-template-columns: subgrid; align-items: center; min-height: 1.285714rem; }
   .line .what { color: var(--oc-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .line .value { text-align: right; white-space: nowrap; }
   .meter { position: relative; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--oc-fg) 8%, transparent); overflow: hidden; }
@@ -159,7 +180,7 @@ export const STATUS_STYLE = `
   .meters { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .meters > .meter { height: 3px; }
   .meters > .meter + .meter > span { opacity: .55; }
-  .ports { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+  .ports { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
   .note { color: var(--oc-muted); }
   .note.error { color: var(--oc-error-text, var(--oc-fg)); }
   [hidden] { display: none !important; }

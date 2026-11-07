@@ -23,11 +23,15 @@ export interface ChartOptions {
   format: (value: number) => string;
   /** Seconds between points, for the hover's "12s ago". */
   intervalSeconds: number;
+  /** Opacity of the fill at the top; a value that stays high, like memory, wants a lighter fill. */
+  fillOpacity?: number;
 }
 
 export interface ChartHandle {
   element: HTMLElement;
   update: (values: readonly number[], max: number) => void;
+  /** Recolours the line and its fill, for a series that turns to the warning colour. */
+  setColor: (color: string) => void;
 }
 
 export interface TipPlacement {
@@ -72,10 +76,11 @@ export const mountChart = (options: ChartOptions): ChartHandle => {
   const id = `fill-${++gradientSeq}`;
   const defs = svgNode('defs', {});
   const gradient = svgNode('linearGradient', { id, x1: 0, x2: 0, y1: 0, y2: 1 });
-  gradient.append(
-    svgNode('stop', { offset: '0%', 'stop-color': options.color, 'stop-opacity': 0.32 }),
+  const stops = [
+    svgNode('stop', { offset: '0%', 'stop-color': options.color, 'stop-opacity': options.fillOpacity ?? 0.32 }),
     svgNode('stop', { offset: '100%', 'stop-color': options.color, 'stop-opacity': 0.02 }),
-  );
+  ];
+  gradient.append(...stops);
   defs.append(gradient);
   const grid = svgNode('path', { d: '', class: 'chart-grid' });
   const area = svgNode('path', { d: '', fill: `url(#${id})` });
@@ -198,6 +203,15 @@ export const mountChart = (options: ChartOptions): ChartHandle => {
     }
   };
 
+  let color = options.color;
+  const setColor = (next: string): void => {
+    if (next === color) return;
+    color = next;
+    line.setAttribute('stroke', next);
+    dot.style.background = next;
+    for (const stop of stops) stop.setAttribute('stop-color', next);
+  };
+
   drawHover();
-  return { element, update };
+  return { element, update, setColor };
 };
