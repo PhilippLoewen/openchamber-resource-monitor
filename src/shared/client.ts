@@ -3,9 +3,10 @@
 // the history a reopening panel draws.
 import { HostRequestError, type HostClient } from '@openchamber/sdk';
 
+import { el } from './dom.ts';
 import type { Snapshot } from './snapshot.ts';
 
-export const POLL_MS = 2_000;
+export const POLL_MS = 5_000;
 
 export type PollFailure = 'needs-approval' | 'paused' | 'service-failed' | 'unreachable' | 'bad-answer' | 'render-failed';
 
@@ -49,6 +50,20 @@ export const requestStop = async (host: HostClient, target: StopRequest): Promis
   } catch {
     return false;
   }
+};
+
+/** A dev server's port: a click opens it, in the desktop app beside the chat. */
+export const portButton = (host: HostClient, port: number): HTMLButtonElement => {
+  const button = el('button', 'port', `:${port}`);
+  button.type = 'button';
+  // reconcileChildren keeps the first button's click handler, so a reused button must open the same port.
+  button.dataset.key = `port:${port}`;
+  button.title = `Open http://localhost:${port}`;
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    void host.openUrl(`http://localhost:${port}`).catch(() => undefined);
+  });
+  return button;
 };
 
 export const isOnScreen = (root: HTMLElement): boolean => !document.hidden && root.getBoundingClientRect().width > 0;

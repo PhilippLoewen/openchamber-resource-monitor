@@ -237,3 +237,50 @@ test.each(['render-error', 'connection-error'] as const)('panel recovers on subs
     await window.happyDOM.close();
   }
 });
+
+test('dev server ports open their address and stay right across samples', async () => {
+  const body = await snapshot();
+  const server = {
+    pid: 200, name: 'vite', executable: 'node', command: 'vite', ports: [5173, 8089],
+    group: 'opencode' as const, cpu: 50, memory: 1_000_000, job: null,
+  };
+  body.servers = [server];
+  body.system.cores = 10;
+  const window = new Window();
+  try {
+    window.document.body.innerHTML = '<div id="root"></div>';
+    const root = window.document.querySelector<HTMLElement>('#root')!;
+    root.getBoundingClientRect = () => ({ width: 700 }) as DOMRect;
+    let tick: () => void = () => undefined;
+    const opened: string[] = [];
+    Object.assign(window, {
+      setInterval: (callback: () => void) => { tick = callback; return 1; },
+      testHost: {
+        onReady: (ready: (context: object) => void) => ready({}),
+        serviceRequest: async () => ({ status: 200, body: JSON.stringify(body) }),
+        openUrl: async (url: string) => { opened.push(url); },
+      },
+    });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    window.eval(panel);
+    await settle();
+    const row = root.querySelector<HTMLElement>('.server')!;
+    // 50% of one core on a ten-core machine is 5% of the machine.
+    expect(row.querySelectorAll('.cell')[0]!.textContent).toBe('5.0%');
+    const first = row.querySelector<HTMLElement>('.port')!;
+    expect(first.tagName).toBe('BUTTON');
+    first.click();
+    expect(opened).toEqual(['http://localhost:5173']);
+
+    // The first port goes away: the button now first in line must open the port it shows.
+    server.ports = [8089];
+    tick();
+    await settle();
+    const ports = [...root.querySelectorAll<HTMLElement>('.server .port')];
+    expect(ports.map((port) => port.textContent)).toEqual([':8089']);
+    ports[0]!.click();
+    expect(opened).toEqual(['http://localhost:5173', 'http://localhost:8089']);
+  } finally {
+    await window.happyDOM.close();
+  }
+});

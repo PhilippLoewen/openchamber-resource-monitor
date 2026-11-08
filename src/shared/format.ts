@@ -2,8 +2,13 @@
 import type { GroupId, ProcessRow } from './snapshot.ts';
 
 let locale = 'en';
+/** A tag Intl does not know (`en_US`) falls back to English instead of throwing on every number. */
 export const setLocale = (next: string): void => {
-  locale = next || 'en';
+  try {
+    locale = Intl.NumberFormat.supportedLocalesOf(next)[0] ?? 'en';
+  } catch {
+    locale = 'en';
+  }
 };
 
 const number = (value: number, digits: number): string => new Intl.NumberFormat(locale, {
@@ -34,8 +39,8 @@ export const formatUsage = (used: number, total: number): string => {
 
 export const formatPercent = (value: number | null): string => {
   if (value === null) return '–';
-  if (value > 0 && value < 0.1) return '<0.1%';
-  return `${number(value, value < 10 ? 1 : 0)}%`;
+  if (value > 0 && value < 0.01) return '<0.01%';
+  return `${number(value, value > 0 && value < 1 ? 2 : value < 10 ? 1 : 0)}%`;
 };
 
 export const formatTimeAgo = (seconds: number): string => {
@@ -47,6 +52,10 @@ export const formatTimeAgo = (seconds: number): string => {
   const remainder = minutes % 60;
   return `${hours}h${remainder > 0 ? ` ${remainder}m` : ''} ago`;
 };
+
+/** Convert a raw 100-per-core reading to the machine-wide percentage used in the UI. */
+export const processCpuPercent = (value: number | null, cores: number): number | null =>
+  value === null ? null : value / Math.max(1, cores);
 
 export const formatUptime = (seconds: number): string => {
   const days = Math.floor(seconds / 86_400);

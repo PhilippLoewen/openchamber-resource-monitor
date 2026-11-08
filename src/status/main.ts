@@ -4,8 +4,8 @@ import { connectHost } from '@openchamber/sdk';
 import { applyHostReady } from '@openchamber/sdk/ui';
 
 import { mountChart } from '../shared/chart.ts';
-import { FAILURE_TEXT, POLL_MS, startPolling } from '../shared/client.ts';
-import { el } from '../shared/dom.ts';
+import { FAILURE_TEXT, POLL_MS, portButton, startPolling } from '../shared/client.ts';
+import { el, reconcileChildren, setText } from '../shared/dom.ts';
 import { COLORS, PRESSURE_PERCENT, formatBytes, formatPercent, formatUsage, percentOf, setLocale } from '../shared/format.ts';
 import { HISTORY_POINTS, type Snapshot } from '../shared/snapshot.ts';
 import { BASE_STYLE, STATUS_STYLE } from '../shared/style.ts';
@@ -33,6 +33,7 @@ const meter = (color: string, warns = false) => {
 
 const appChart = mountChart({ label: 'OpenChamber memory', color: COLORS.app, height: 18, capacity: HISTORY_POINTS, format: formatBytes, intervalSeconds: POLL_MS / 1000 });
 const appValue = el('span', 'value num', '–');
+appValue.title = 'Memory and CPU of OpenChamber, OpenCode, and everything they started. CPU is a percentage of total machine capacity: all logical cores together are 100%, on the same scale as the CPU line.';
 const cpuMeter = meter(COLORS.cpu);
 const cpuValue = el('span', 'value num', '–');
 const memoryMeter = meter(COLORS.memory, true);
@@ -61,15 +62,14 @@ const render = (snapshot: Snapshot): void => {
   // Without the process list the OpenChamber line would show a stale number as live.
   const processesMissing = snapshot.warnings.includes('processes-unavailable');
   note.hidden = !processesMissing;
-  note.className = 'note error';
-  note.textContent = processesMissing ? 'Could not read the process list; showing system totals only.' : '';
+  if (note.className !== 'note error') note.className = 'note error';
+  setText(note, processesMissing ? 'Could not read the process list; showing system totals only.' : '');
   for (const line of [cpuLine, memoryLine]) line.hidden = false;
   appLine.hidden = processesMissing;
-  appValue.textContent = `${formatBytes(app.memory)} · ${formatPercent(app.cpu)}`;
-  appValue.title = 'Memory and CPU of OpenChamber, OpenCode, and everything they started. CPU counts 100% per core.';
+  setText(appValue, `${formatBytes(app.memory)} · ${formatPercent(app.cpu)}`);
   appChart.update(snapshot.history.app.memory, Math.max(app.memory, ...snapshot.history.app.memory) * 1.15);
   cpuMeter.set(system.cpu ?? 0);
-  cpuValue.textContent = formatPercent(system.cpu);
+  setText(cpuValue, formatPercent(system.cpu));
   memoryMeter.set(percentOf(system.memoryUsed, system.memoryTotal));
   const memoryPressure = percentOf(system.memoryUsed, system.memoryTotal) >= PRESSURE_PERCENT;
   memoryValue.textContent = formatUsage(system.memoryUsed, system.memoryTotal);
@@ -95,8 +95,9 @@ const render = (snapshot: Snapshot): void => {
   }
   const listening = [...new Set(snapshot.servers.flatMap((server) => server.ports))].sort((a, b) => a - b);
   serversLine.hidden = listening.length === 0 || processesMissing;
-  serversValue.textContent = listening.length > 6 ? `+${listening.length - 6}` : '';
-  ports.replaceChildren(...listening.slice(0, 6).map((port) => el('span', 'port', `:${port}`)), ...(listening.length > 6 ? [serversValue] : []));
+  setText(serversValue, listening.length > 6 ? `+${listening.length - 6}` : '');
+  // A port button kept between samples keeps its hover and focus.
+  reconcileChildren(ports, [...listening.slice(0, 6).map((port) => portButton(host, port)), ...(listening.length > 6 ? [serversValue] : [])]);
 };
 
 // The host sizes the frame to this, up to its limit.

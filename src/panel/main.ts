@@ -2,7 +2,7 @@ import { connectHost } from '@openchamber/sdk';
 import { applyHostReady } from '@openchamber/sdk/ui';
 
 import { mountChart } from '../shared/chart.ts';
-import { FAILURE_TEXT, POLL_MS, requestStop, startPolling, type PollFailure, type StopRequest } from '../shared/client.ts';
+import { FAILURE_TEXT, POLL_MS, portButton, requestStop, startPolling, type PollFailure, type StopRequest } from '../shared/client.ts';
 import {
   COLORS,
   GROUP_LABELS,
@@ -15,6 +15,7 @@ import {
   jobDetail,
   percentOf,
   platformName,
+  processCpuPercent,
   processLabel,
   setLocale,
 } from '../shared/format.ts';
@@ -95,7 +96,11 @@ const appCard = el('div', 'card', '', [
 ]);
 
 // Every row is name · action · CPU · memory, so Stop sits centred beside the numbers.
-const columns = (): HTMLElement => el('div', 'cols', '', [el('span'), el('span'), el('span', 'cell', 'CPU'), el('span', 'cell', 'Memory')]);
+const columns = (): HTMLElement => {
+  const cpuHead = el('span', 'cell', 'CPU');
+  cpuHead.title = 'CPU as a percentage of total machine capacity, on the same scale as the CPU card.';
+  return el('div', 'cols', '', [el('span'), el('span'), cpuHead, el('span', 'cell', 'Memory')]);
+};
 const actionCell = (button?: HTMLElement): HTMLElement => el('span', 'action', '', button ? [button] : []);
 
 const serversCount = el('span', 'count');
@@ -121,7 +126,7 @@ const outsideSection = el('section', 'section', '', [
 ]);
 outsideSection.hidden = true;
 
-const footnote = el('div', 'footnote', 'Process CPU counts 100% per core, as Activity Monitor does; the CPU card above is the whole machine. Memory is resident memory: pages a process shares with others count in each of them.');
+const footnote = el('div', 'footnote', 'CPU everywhere is a percentage of total machine capacity: all logical cores together are 100%. Memory is resident memory: pages a process shares with others count in each of them.');
 
 root.append(banner, head, grid, appCard, serversSection, processesSection, outsideSection, footnote);
 
@@ -175,8 +180,17 @@ const stopButton = (label: string, question: string, target: StopRequest): HTMLB
 
 // ----- Rows -----
 
-// Below one percent of a core a number is noise; it stays readable but recedes.
-const cpuCell = (value: number | null): HTMLElement => el('span', value !== null && value >= 1 ? 'cell num' : 'cell num quiet', formatPercent(value));
+let logicalCores = 1;
+
+/**
+ * Every CPU cell reads as a share of the whole machine. Groups already come
+ * that way; processes, jobs and servers count 100 per core and are divided here.
+ */
+const cpuCell = (value: number | null, scale: 'share' | 'per-core'): HTMLElement => {
+  const share = scale === 'per-core' ? processCpuPercent(value, logicalCores) : value;
+  // Below one percent of a core a number is noise; it stays readable but recedes.
+  return el('span', share !== null && share * logicalCores >= 1 ? 'cell num' : 'cell num quiet', formatPercent(share));
+};
 const memoryCell = (value: number): HTMLElement => el('span', 'cell num', formatBytes(value));
 
 const textBlock = (title: string, detail: string): HTMLElement => {
@@ -188,7 +202,7 @@ const textBlock = (title: string, detail: string): HTMLElement => {
 
 const processRow = (process: ProcessRow, role: 'root' | 'self' | 'other', className = 'row'): HTMLElement => {
   const { title, detail } = processLabel(process, role);
-  const row = el('div', className, '', [textBlock(title, detail), actionCell(), cpuCell(process.cpu), memoryCell(process.memory)]);
+  const row = el('div', className, '', [textBlock(title, detail), actionCell(), cpuCell(process.cpu, 'per-core'), memoryCell(process.memory)]);
   row.dataset.key = `process:${process.pid}:${process.name}`;
   row.title = `${process.name} · pid ${process.pid}${process.command ? `\n${process.command}` : ''}`;
   return row;
@@ -202,7 +216,7 @@ const jobRow = (job: Job, stoppable: boolean): HTMLElement => {
   const open = foldable && openJobs.has(job.pid);
   const detail = jobDetail(job);
   const stop = stoppable ? stopButton('Stop', `Stop ${job.title}?`, { kind: 'job', pid: job.pid, name: job.name }) : undefined;
-  const line = el('div', foldable ? 'row job foldable' : 'row job', '', [textBlock(job.title, detail), actionCell(stop), cpuCell(job.cpu), memoryCell(job.memory)]);
+  const line = el('div', foldable ? 'row job foldable' : 'row job', '', [textBlock(job.title, detail), actionCell(stop), cpuCell(job.cpu, 'per-core'), memoryCell(job.memory)]);
   line.title = job.command || job.title;
   line.classList.toggle('open', open);
   // Unfolded, commands wrap in full instead of ending in an ellipsis.
@@ -260,7 +274,7 @@ const groupBlock = (group: ProcessGroup, roleOf: (row: ProcessRow) => 'root' | '
   const name = el('button', 'gname disclosure', '', [dot, el('b', '', GROUP_LABELS[group.id]), el('span', 'count', String(group.count))]);
   name.type = 'button';
   const collapsed = collapsedGroups.has(group.id);
-  const header = el('div', collapsed ? 'group-head foldable' : 'group-head foldable open', '', [name, actionCell(stopAll), cpuCell(group.cpu), memoryCell(group.memory)]);
+  const header = el('div', collapsed ? 'group-head foldable' : 'group-head foldable open', '', [name, actionCell(stopAll), cpuCell(group.cpu, 'share'), memoryCell(group.memory)]);
   name.setAttribute('aria-expanded', String(!collapsed));
   const toggle = (): void => {
     if (collapsedGroups.has(group.id)) collapsedGroups.delete(group.id);
@@ -283,7 +297,7 @@ const groupBlock = (group: ProcessGroup, roleOf: (row: ProcessRow) => 'root' | '
 };
 
 const serverRow = (server: DevServer): HTMLElement => {
-  const ports = server.ports.map((port) => el('span', 'port', `:${port}`));
+  const ports = server.ports.map((port) => portButton(host, port));
   // Ports wrap inside the name cell; who started it rides on the detail line, clear of Stop.
   const title = el('div', 'title-line ports-line', '', [el('span', 'port-set', '', ports), el('span', 'pname strong', server.name)]);
   const stop = server.job ? stopButton('Stop', `Stop ${server.job.title}?`, { kind: 'job', pid: server.job.pid, name: server.job.name }) : undefined;
@@ -291,7 +305,7 @@ const serverRow = (server: DevServer): HTMLElement => {
   const detail = el('span', 'pdetail', '', [el('span', 'origin', SERVER_ORIGIN[server.group])]);
   if (server.job) detail.append(el('span', '', server.job.title));
   who.append(detail);
-  const row = el('div', 'row server', '', [who, actionCell(stop), cpuCell(server.cpu), memoryCell(server.memory)]);
+  const row = el('div', 'row server', '', [who, actionCell(stop), cpuCell(server.cpu, 'per-core'), memoryCell(server.memory)]);
   row.dataset.key = `server:${server.pid}:${server.executable}`;
   row.title = `pid ${server.pid}${server.command ? `\n${server.command}` : ''}`;
   return row;
@@ -364,6 +378,7 @@ const phrases = (parts: string[]): (Node | string)[] => parts.flatMap((part, ind
 const render = (snapshot: Snapshot): void => {
   lastSnapshot = snapshot;
   const { system, app, gpu } = snapshot;
+  logicalCores = system.cores;
 
   hostName.textContent = system.hostname;
   hostMeta.replaceChildren(...phrases([platformName(system.platform), system.arch, `up ${formatUptime(system.uptimeSeconds)}`, system.cpuModel].filter(Boolean)));
@@ -429,6 +444,7 @@ const render = (snapshot: Snapshot): void => {
 
   appValue.textContent = formatBytes(app.memory);
   appCpuValue.textContent = `${formatPercent(app.cpu)} CPU`;
+  appCpuValue.title = `Share of all ${system.cores} cores, the same scale as the CPU card`;
   appChart.update(snapshot.history.app.memory, Math.max(app.memory, ...snapshot.history.app.memory) * 1.15);
   renderStack(appStack, app.groups.map((group) => ({ value: group.memory, color: groupColor(group.id), label: GROUP_LABELS[group.id] })), app.memory);
   appLegend.replaceChildren(...app.groups.map((group) => {

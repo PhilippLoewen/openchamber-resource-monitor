@@ -11,6 +11,11 @@ export const el = <K extends keyof HTMLElementTagNameMap>(
   return node;
 };
 
+/** Writing the same text again still replaces the text node and lays the line out anew. */
+export const setText = (node: HTMLElement, text: string): void => {
+  if (node.textContent !== text) node.textContent = text;
+};
+
 // Reuse keyed rows and their controls so polling doesn't interrupt an interaction.
 // Retained event handlers must refer only to the node's stable identity.
 export const reconcileChildren = (parent: HTMLElement, next: HTMLElement[]): void => {

@@ -1,6 +1,8 @@
 // Runs under the app's own Node runtime, on 127.0.0.1, reachable only through
-// OpenChamber's proxy. `/snapshot` reads; `/stop` ends a dev server or what
-// runs in the terminal, and decides itself what that may include (stop.ts).
+// OpenChamber's proxy. `/snapshot` reads; `/status` is the same reading as the
+// Work Status section OpenChamber draws (status-view.ts); `/stop` ends a dev
+// server or what runs in the terminal, and decides itself what that may
+// include (stop.ts).
 //
 // Sampling runs for the whole life of the service, whether a panel looks at
 // it or not, so a panel opens on the history the service has kept. The
@@ -10,6 +12,7 @@ import http from 'node:http';
 import { SAMPLE_INTERVAL_MS, Sampler } from './sampler.ts';
 import { createGpuSource } from './gpu.ts';
 import { createProcessSource } from './sources.ts';
+import { statusView } from './status-view.ts';
 import { parseStopTarget } from './stop.ts';
 import type { Snapshot } from '../shared/snapshot.ts';
 
@@ -100,16 +103,23 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
-  if (req.method !== 'GET' || url.pathname !== '/snapshot') {
+  // `/snapshot` feeds the panel and the section's frame; `/status` is the
+  // section OpenChamber draws itself.
+  const view = url.pathname === '/status';
+  if (req.method !== 'GET' || (url.pathname !== '/snapshot' && !view)) {
     json(res, 404, { error: 'not-found' });
     return;
   }
   // A request that lands during the warm-up waits for it to settle. The answer
   // is 200 once a sample exists, 503 until then; the warm-up never rejects.
+  const locale = url.searchParams.get('locale') ?? 'en';
   warming.then(() => {
-    if (latest) json(res, 200, latest);
-    else json(res, 503, { error: 'no-sample' });
-  });
+    if (!latest) {
+      json(res, 503, { error: 'no-sample' });
+      return;
+    }
+    json(res, 200, view ? statusView(latest, locale) : latest);
+  }).catch(() => json(res, 500, { error: 'sample-failed' }));
 });
 
 const shutdown = (): void => {

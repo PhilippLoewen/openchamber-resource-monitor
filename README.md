@@ -2,7 +2,7 @@
 
 See what your machine is doing and how much of it OpenChamber takes: CPU and memory for the whole system, for OpenChamber and OpenCode with everything they started, and for the dev servers running under them; on machines with NVIDIA GPUs, the cards' video memory and compute load as well, and the processes holding it.
 
-The rail panel has live CPU, memory and, where an NVIDIA GPU is present, video memory and compute charts and OpenChamber's footprint split into the app, OpenCode, and the built-in terminal. What an agent or the terminal started is shown as jobs: one row per command (`bun run dev`, `claude`) with the CPU, memory and ports of everything under it, folded by default; unfold one to see the processes in it worth a look. Dev servers are listed with their ports, who started them, and what they cost. A short readout in the chat's Work Status panel shows the same numbers at a glance.
+The rail panel has live CPU, memory and, where an NVIDIA GPU is present, video memory and compute charts and OpenChamber's footprint split into the app, OpenCode, and the built-in terminal. What an agent or the terminal started is shown as jobs: one row per command (`bun run dev`, `claude`) with the CPU, memory and ports of everything under it, folded by default; unfold one to see the processes in it worth a look. Dev servers are listed with their ports, who started them, and what they cost; a click on a port opens it. A short readout in the chat's Work Status panel shows the same numbers at a glance. OpenChamber versions that draw extension sections themselves build it from the service's `/status` answer, with no page of its own; older ones load `status/index.html`.
 
 Stop on a dev server or a terminal job ends that command with everything it started, so a watcher can't start the server again. Stop all in the Terminal group ends everything running in the terminal and project actions and keeps the tabs open. The service decides what Stop may touch on a fresh read of the tree: OpenChamber itself, the OpenCode server, idle shells, and an agent's job that serves no port (a provider CLI, an MCP server) are refused whatever the panel asks. Processes get SIGTERM, and SIGKILL three seconds later if they are still there; on Windows, `taskkill /T` and then `/F`.
 
@@ -22,7 +22,7 @@ When the connected OpenChamber runs on another machine, the monitor shows that m
 
 ## What the numbers mean
 
-- Process CPU counts 100% per core, as Activity Monitor and `top` do, so a process keeping two cores busy reads 200%. The CPU card at the top is the whole machine, all cores together.
+- CPU is a share of the whole machine on every row: all logical cores together are 100%. On a 16-core machine, OpenCode keeping eight cores busy reads 50%. Activity Monitor and `top` count 100% per core, so their numbers run higher.
 - Memory is resident memory. Pages several processes share, such as Electron's, count in each of them, so the app's total runs a little high.
 - System memory in use is counted the way the OS's own monitor does: app memory, wired and compressed on macOS, total minus available on Linux, used physical memory on Windows.
 - Video memory is what the NVIDIA driver reports as in use, summed over all of the machine's cards; the compute share is the busiest card's. The card lists up to five processes holding video memory, biggest first, each with its share of all the cards' video memory; one OpenChamber started is marked with its group (OpenChamber, OpenCode, Terminal). Memory and video memory turn to the theme's warning colour from 90% on. Only processes with a GPU context are listed, so memory held by the display server for example counts in the total but not in the list; when no process lists itself, the card has no process rows.
@@ -37,7 +37,7 @@ When the connected OpenChamber runs on another machine, the monitor shows that m
 
 Machines without an NVIDIA GPU, or whose driver does not answer, show no GPU card or line at all. When nothing with a GPU context is running, the card simply has no process rows; a failed read of the process list keeps the card's own numbers and is asked again next sample.
 
-Sampling runs every 2 seconds for the whole life of the service, whether a panel is on screen or not, so a panel opens on the hour of history the service has kept. It stops only when OpenChamber ends the service, and so does the PowerShell helper on Windows.
+Sampling runs every 5 seconds for the whole life of the service, whether a panel is on screen or not, so a panel opens on the hour of history the service has kept. Listening ports refresh when the watched process IDs change and every 60 seconds while they stay the same. Stop checks listening ports again before ending an agent's job. Sampling stops only when OpenChamber ends the service, and so does the PowerShell helper on Windows.
 
 ## Build
 

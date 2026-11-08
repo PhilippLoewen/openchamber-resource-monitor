@@ -22,11 +22,12 @@ export const BASE_STYLE = `
     box-shadow: inset 0 1px 0 0 rgb(255 255 255 / .8), inset 0 0 0 1px rgb(0 0 0 / .04), 0 0 0 1px rgb(0 0 0 / .1), 0 1px 2px -.5px rgb(0 0 0 / .08); }
   [data-oc-theme="dark"] .chart-tip { box-shadow: inset 0 1px 0 0 rgb(255 255 255 / .06), inset 0 0 0 1px rgb(255 255 255 / .08),
     0 0 0 1px rgb(0 0 0 / .36), 0 1px 1px -.5px rgb(0 0 0 / .22); }
-  .port { display: inline-flex; align-items: center; min-height: 1.285714rem; padding: 0 .428571rem; border-radius: 4px; font: .785714rem var(--oc-mono);
+  .port { display: inline-flex; align-items: center; min-height: 1.285714rem; padding: 0 .428571rem; border: 0; border-radius: 4px; font: .785714rem var(--oc-mono); cursor: pointer;
     background: color-mix(in srgb, var(--oc-primary) 14%, transparent); color: var(--oc-primary-text, var(--oc-primary)); }
-  .chart:focus-visible, .disclosure:focus-visible, .stop:focus-visible { outline: 2px solid var(--oc-primary); outline-offset: 2px; }
+  .port:hover, .port:focus-visible { background: color-mix(in srgb, var(--oc-primary) 24%, transparent); }
+  .chart:focus-visible, .disclosure:focus-visible, .stop:focus-visible, .port:focus-visible { outline: 2px solid var(--oc-primary); outline-offset: 2px; }
   @media (prefers-reduced-motion: reduce) {
-    .stack > span, .share > span, .meter > span, .gname::before, .title-line::before { transition: none !important; }
+    .gname::before, .title-line::before { transition: none !important; }
   }
   @media (prefers-reduced-transparency: reduce) {
     .chart-tip { background: var(--oc-bg); color: var(--oc-fg); }
@@ -68,7 +69,7 @@ export const PANEL_STYLE = `
   .sub { color: var(--oc-muted); font-size: .785714rem; }
   /* A track inside a card is the next tone step; segments part by a 1px gap. */
   .stack { display: flex; gap: 1px; height: 8px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--oc-fg) 8%, transparent); }
-  .stack > span { height: 100%; transition: width .4s ease; }
+  .stack > span { height: 100%; }
   .legend { display: flex; flex-direction: column; gap: 4px; }
   .legend-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto auto; align-items: center; gap: 8px; }
   .legend-row .swatch { width: 8px; height: 8px; border-radius: 2px; }
@@ -78,7 +79,7 @@ export const PANEL_STYLE = `
   .legend-row.proc { grid-template-columns: minmax(0, 1fr) auto; row-gap: 3px; }
   .legend-row.proc .owner { display: inline-flex; align-items: center; gap: 4px; margin-left: .571429rem; color: var(--oc-muted); font-size: .785714rem; }
   .share { grid-column: 1 / -1; height: 3px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--oc-fg) 8%, transparent); }
-  .share > span { display: block; height: 100%; border-radius: 2px; transition: width .4s ease; }
+  .share > span { display: block; height: 100%; border-radius: 2px; }
   /* The GPU card spans the grid; its two gauges sit side by side and stack when narrow. */
   .halves { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.714286rem), 1fr)); gap: .571429rem 1.142857rem; }
   .gauge { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -175,7 +176,7 @@ export const STATUS_STYLE = `
   .line .what { color: var(--oc-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .line .value { text-align: right; white-space: nowrap; }
   .meter { position: relative; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--oc-fg) 8%, transparent); overflow: hidden; }
-  .meter > span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; transition: width .4s ease; }
+  .meter > span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; }
   /* Video memory and compute share the height of one meter. */
   .meters { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .meters > .meter { height: 3px; }

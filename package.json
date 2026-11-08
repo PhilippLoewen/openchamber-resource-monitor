@@ -1,6 +1,6 @@
 {
   "name": "openchamber-resource-monitor",
-  "version": "1.8.1",
+  "version": "1.9.0",
   "description": "CPU and memory of your machine, its NVIDIA GPU memory and compute load and the processes holding the memory, of OpenChamber and OpenCode with everything they started, and of the dev servers running under them",
   "private": true,
   "type": "module",
@@ -19,6 +19,10 @@
       },
       "statusSection": {
         "entry": "status/index.html",
+        "source": {
+          "path": "/status",
+          "interval": 5000
+        },
         "title": "Resources",
         "height": 76
       },

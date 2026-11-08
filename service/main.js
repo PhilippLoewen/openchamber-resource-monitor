@@ -54,6 +54,7 @@ var NOTABLE_CPU = 1;
 var NOTABLE_MEMORY = 40 * 1024 * 1024;
 var JOB_MEMBERS_MAX = 8;
 var COMMAND_MAX = 400;
+var cpuShare = (cpu, cores) => Math.min(100, Math.max(0, cpu / (cores > 0 ? cores : 1)));
 var normalizedName = (name) => name.replace(/^-/, "").replace(/\.exe$/i, "").toLowerCase();
 var isOpenCodeName = (name) => /^opencode(-cli)?$/.test(normalizedName(name));
 var SHELLS = new Set(["zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "pwsh", "powershell", "cmd", "elvish", "xonsh"]);
@@ -190,7 +191,7 @@ var describeProcess = (name, command) => {
 };
 var trimCommand = (command) => command.length > COMMAND_MAX ? `${command.slice(0, COMMAND_MAX - 1)}…` : command;
 var GROUP_ORDER = ["app", "opencode", "terminals"];
-var buildTreeView = ({ members, processes, rootPid, selfPid, cpu, commands, ports }) => {
+var buildTreeView = ({ members, processes, rootPid, selfPid, cpu, cores, commands, ports }) => {
   const groupOf = groupResolver(members, commands);
   const children = childrenOf(processes);
   const byPid = new Map(processes.map((process2) => [process2.pid, process2]));
@@ -257,7 +258,7 @@ var buildTreeView = ({ members, processes, rootPid, selfPid, cpu, commands, port
     const jobs = inGroup.filter((member) => jobTops.has(member.process.pid)).map(job).sort((a, b) => b.memory - a.memory);
     groups.push({
       id,
-      cpu: inGroup.reduce((sum, member) => sum + (cpu.get(member.process.pid) ?? 0), 0),
+      cpu: cpuShare(inGroup.reduce((sum, member) => sum + (cpu.get(member.process.pid) ?? 0), 0), cores),
       memory: inGroup.reduce((sum, member) => sum + member.process.memory, 0),
       count: inGroup.length,
       processes: own.slice(0, GROUP_PROCESS_LIMIT),
@@ -289,7 +290,7 @@ var buildTreeView = ({ members, processes, rootPid, selfPid, cpu, commands, port
   const total = subtree(rootPid, true);
   return {
     rootName: members.get(rootPid)?.process.name.replace(/\.exe$/i, "") ?? "OpenChamber",
-    cpu: total.cpu,
+    cpu: cpuShare(total.cpu, cores),
     memory: total.memory,
     groups,
     servers,
@@ -326,11 +327,11 @@ var planStop = (members, commands, target) => {
 };
 
 // src/shared/snapshot.ts
-var HISTORY_POINTS = 1800;
+var HISTORY_POINTS = 720;
 
 // src/service/sampler.ts
-var SAMPLE_INTERVAL_MS = 2000;
-var PORTS_EVERY = 2;
+var SAMPLE_INTERVAL_MS = 5000;
+var PORTS_REFRESH_MS = 60000;
 var cpuTimes = () => os.cpus().map(({ times }) => ({
   idle: times.idle,
   total: times.user + times.nice + times.sys + times.idle + times.irq
@@ -353,7 +354,8 @@ class Sampler {
   commandCache = new Map;
   portsCache = new Map;
   portsWarning = false;
-  samples = 0;
+  portsPids = new Set;
+  portsAt = null;
   lastView = null;
   lastGpu = null;
   owners = new Map;
@@ -423,10 +425,14 @@ class Sampler {
     return new Map(pids.map((pid) => [pid, this.commandCache.get(pid)?.command ?? ""]));
   }
   async portsFor(pids) {
-    if (this.samples % PORTS_EVERY !== 1 && this.samples > 1)
+    const at = Date.now();
+    const changed = pids.length !== this.portsPids.size || pids.some((pid) => !this.portsPids.has(pid));
+    if (!changed && this.portsAt !== null && at - this.portsAt < PORTS_REFRESH_MS)
       return this.portsCache;
+    this.portsPids = new Set(pids);
+    this.portsAt = at;
     try {
-      this.portsCache = await this.source.ports(pids);
+      this.portsCache = pids.length > 0 ? await this.source.ports(pids) : new Map;
       this.portsWarning = false;
     } catch {
       this.portsCache = new Map;
@@ -448,7 +454,6 @@ class Sampler {
     return { stopped: pids.length - survived.length, survived: survived.length };
   }
   async sample() {
-    this.samples += 1;
     const warnings = [];
     const cores = Math.max(1, os.cpus().length);
     const at = Date.now();
@@ -480,10 +485,10 @@ class Sampler {
       const outsideCandidates = processes.filter((process2) => !members.has(process2.pid) && isOpenCodeName(process2.name));
       const detailPids = [...members.keys(), ...outsideCandidates.map((process2) => process2.pid)];
       const commands = await this.commandsFor(processes, detailPids);
-      const ports = members.size > 0 ? await this.portsFor([...members.keys()]) : new Map;
+      const ports = await this.portsFor([...members.keys()]);
       if (this.portsWarning)
         warnings.push("ports-unavailable");
-      view = buildTreeView({ members, processes, rootPid: this.rootPid, selfPid: this.selfPid, cpu, commands, ports });
+      view = buildTreeView({ members, processes, rootPid: this.rootPid, selfPid: this.selfPid, cpu, cores, commands, ports });
       this.lastView = view;
       const groupOf = groupResolver(members, commands);
       this.owners = new Map([...members.values()].map((member) => [member.process.pid, groupOf(member)]));
@@ -1051,6 +1056,119 @@ var createGpuSource = () => {
   };
 };
 
+// src/shared/format.ts
+var locale = "en";
+var setLocale = (next) => {
+  try {
+    locale = Intl.NumberFormat.supportedLocalesOf(next)[0] ?? "en";
+  } catch {
+    locale = "en";
+  }
+};
+var number = (value, digits) => new Intl.NumberFormat(locale, {
+  minimumFractionDigits: digits,
+  maximumFractionDigits: digits
+}).format(value);
+var formatBytes = (bytes) => {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let value = Math.max(0, bytes);
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  const digits = unit >= 3 && value < 100 ? 1 : 0;
+  return `${number(value, digits)} ${units[unit]}`;
+};
+var formatUsage = (used, total) => {
+  const usedText = formatBytes(used);
+  const totalText = formatBytes(total);
+  const [usedNumber, usedUnit] = usedText.split(" ");
+  return `${usedUnit === totalText.split(" ")[1] ? usedNumber : usedText} / ${totalText}`;
+};
+var formatPercent = (value) => {
+  if (value === null)
+    return "–";
+  if (value > 0 && value < 0.01)
+    return "<0.01%";
+  return `${number(value, value > 0 && value < 1 ? 2 : value < 10 ? 1 : 0)}%`;
+};
+var PRESSURE_PERCENT = 90;
+var percentOf = (used, total) => used / Math.max(1, total) * 100;
+
+// src/service/status-view.ts
+var CHART_POINTS_MAX = 120;
+var PORTS_SHOWN = 6;
+var clampShare = (value) => Math.min(100, Math.max(0, value));
+var memoryLine = (id, label, used, total, tone, suffix = "", tooltip) => {
+  const share = percentOf(used, total);
+  const pressure = share >= PRESSURE_PERCENT;
+  const tip = [pressure ? "Nearly full" : "", tooltip ?? ""].filter(Boolean).join(" · ");
+  return {
+    kind: "line",
+    id,
+    label,
+    content: { kind: "bar", value: clampShare(share), tone: pressure ? "warning" : tone },
+    value: `${formatUsage(used, total)}${suffix}`,
+    ...pressure ? { valueTone: "warning" } : {},
+    ...tip ? { tooltip: tip } : {}
+  };
+};
+var statusView = (snapshot, locale) => {
+  setLocale(locale);
+  const { system, app } = snapshot;
+  const rows = [];
+  const processesMissing = snapshot.warnings.includes("processes-unavailable");
+  if (processesMissing) {
+    rows.push({ kind: "note", id: "processes", text: "Could not read the process list; showing system totals only.", tone: "warning" });
+  } else {
+    const history = snapshot.history.app.memory.slice(-CHART_POINTS_MAX);
+    rows.push({
+      kind: "line",
+      id: "app",
+      label: "OpenChamber",
+      content: {
+        kind: "chart",
+        values: history,
+        max: Math.max(1, app.memory, ...history) * 1.15,
+        tone: "accent",
+        unit: "bytes",
+        step: snapshot.intervalMs / 1000
+      },
+      value: `${formatBytes(app.memory)} · ${formatPercent(app.cpu)}`,
+      tooltip: "Memory and CPU of OpenChamber, OpenCode, and everything they started. CPU is a percentage of total machine capacity: all logical cores together are 100%, on the same scale as the CPU line."
+    });
+  }
+  rows.push({
+    kind: "line",
+    id: "cpu",
+    label: "CPU",
+    content: { kind: "bar", value: clampShare(system.cpu ?? 0), tone: "info" },
+    value: formatPercent(system.cpu)
+  });
+  rows.push(memoryLine("memory", "Memory", system.memoryUsed, system.memoryTotal, "success"));
+  const { gpu } = snapshot;
+  if (gpu) {
+    const cards = gpu.devices.length > 1 ? "GPUs" : "GPU";
+    const compute = gpu.utilization !== null ? ` · ${formatPercent(gpu.utilization)}` : "";
+    rows.push(memoryLine("gpu", "GPU", gpu.memoryUsed, gpu.memoryTotal, "info", compute, `Video memory of the machine's NVIDIA ${cards}${compute && `${compute} compute`}`));
+  }
+  const listening = [...new Set(snapshot.servers.flatMap((server) => server.ports))].sort((a, b) => a - b);
+  if (listening.length > 0 && !processesMissing) {
+    rows.push({
+      kind: "line",
+      id: "servers",
+      label: "Dev servers",
+      content: {
+        kind: "chips",
+        chips: listening.slice(0, PORTS_SHOWN).map((port) => ({ id: `port-${port}`, label: `:${port}`, url: `http://localhost:${port}` }))
+      },
+      ...listening.length > PORTS_SHOWN ? { value: `+${listening.length - PORTS_SHOWN}` } : {}
+    });
+  }
+  return { rows };
+};
+
 // src/service/main.ts
 var port = Number(process.env.OPENCHAMBER_SERVICE_PORT);
 var token = process.env.OPENCHAMBER_SERVICE_TOKEN ?? "";
@@ -1118,16 +1236,19 @@ var server = http.createServer((req, res) => {
     });
     return;
   }
-  if (req.method !== "GET" || url.pathname !== "/snapshot") {
+  const view = url.pathname === "/status";
+  if (req.method !== "GET" || url.pathname !== "/snapshot" && !view) {
     json(res, 404, { error: "not-found" });
     return;
   }
+  const locale = url.searchParams.get("locale") ?? "en";
   warming.then(() => {
-    if (latest)
-      json(res, 200, latest);
-    else
+    if (!latest) {
       json(res, 503, { error: "no-sample" });
-  });
+      return;
+    }
+    json(res, 200, view ? statusView(latest, locale) : latest);
+  }).catch(() => json(res, 500, { error: "sample-failed" }));
 });
 var shutdown = () => {
   if (timer)
