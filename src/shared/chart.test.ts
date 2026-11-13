@@ -24,6 +24,53 @@ const build = await Bun.build({
 if (!build.success) throw new Error('Could not build the chart test');
 const script = await build.outputs[0]!.text();
 
+test('a touch reads the point under the finger and lifting it clears the reading', async () => {
+  const window = new Window();
+  try {
+    window.eval(script);
+    const charts = (window as unknown as {
+      testCharts: { mountChart: (...args: Parameters<typeof mountChart>) => TestChart };
+    }).testCharts;
+    const chart = charts.mountChart({ color: 'blue', height: 40, capacity: 3, format: String, intervalSeconds: 2 });
+    window.document.body.append(chart.element);
+    chart.element.getBoundingClientRect = () => ({ left: 0, width: 300, height: 40 }) as DOMRect;
+    chart.update([20, 40, 60], 100);
+    const pointer = (type: string, clientX = 0) => chart.element.dispatchEvent(new window.PointerEvent(type, { clientX, pointerType: 'touch' }));
+    const tip = chart.element.querySelector('.chart-tip')!;
+    pointer('pointerdown', 0);
+    expect(chart.element.classList.contains('hovering')).toBe(true);
+    expect(tip.textContent).toBe(`20 · ${formatTimeAgo(4)}`);
+    pointer('pointermove', 150);
+    expect(tip.textContent).toBe(`40 · ${formatTimeAgo(2)}`);
+    pointer('pointerup', 150);
+    pointer('pointerleave');
+    // Mobile browsers focus a tapped element after pointerleave; that is not a keyboard visit
+    // and must not pin the newest point.
+    chart.element.focus();
+    expect(chart.element.classList.contains('hovering')).toBe(false);
+    // A keyboard visit after the tap still shows the newest point.
+    chart.element.blur();
+    chart.element.focus();
+    expect(tip.textContent).toBe('60 · now');
+    expect(chart.element.classList.contains('hovering')).toBe(true);
+    chart.element.blur();
+    // A tap that never focused the chart doesn't swallow a later Tab into it.
+    pointer('pointerdown', 0);
+    pointer('pointerleave');
+    window.document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab' }));
+    chart.element.focus();
+    expect(tip.textContent).toBe('60 · now');
+    chart.element.blur();
+    pointer('pointerdown', 300);
+    expect(tip.textContent).toBe('60 · now');
+    // The browser takes a vertical drag over for scrolling.
+    pointer('pointercancel');
+    expect(chart.element.classList.contains('hovering')).toBe(false);
+  } finally {
+    await window.happyDOM.close();
+  }
+});
+
 // A 50px chart 92px into a 260px frame, like the status line, and a 90px label.
 const narrow = { tipWidth: 90, chartLeft: 92, chartWidth: 50, frameWidth: 260 };
 

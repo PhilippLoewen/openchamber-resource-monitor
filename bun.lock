@@ -5,7 +5,7 @@
     "": {
       "name": "openchamber-resource-monitor",
       "devDependencies": {
-        "@openchamber/sdk": "^2.3.3",
+        "@openchamber/sdk": "^2.7.1",
         "@types/bun": "^1.4.2",
         "happy-dom": "^21.0.3",
         "typescript": "^5.9.2",
@@ -13,7 +13,7 @@
     },
   },
   "packages": {
-    "@openchamber/sdk": ["@openchamber/sdk@2.3.3", "", { "dependencies": { "zod": "^4.3.6" }, "bin": { "openchamber-guest-bundle": "scripts/bundle-guest.ts" } }, "sha512-Pvaq6BuTE/kZxxmJ9IKcXHdQZFpR+6Ojsa8r5WjBPIuV+BCuLeJzXpZw9pFACF/N3ogZGE/4Kv6QRErYSw2AyA=="],
+    "@openchamber/sdk": ["@openchamber/sdk@2.7.1", "", { "dependencies": { "zod": "^4.3.6" }, "bin": { "openchamber-guest-check": "scripts/check-guest.ts", "openchamber-guest-bundle": "scripts/bundle-guest.ts" } }, "sha512-TpIHXj1pwlU0Efhzpi218gtKV04MEc6LSaoXeynz+KnFb/zbEuUHJ5NU6lvAH74oSywiHxVqewJwLB5ZTSZiOQ=="],
 
     "@types/bun": ["@types/bun@1.4.3", "", { "dependencies": { "bun-types": "1.4.3" } }, "sha512-N67Pqy8JXbAY/j0tNraS3V5mubGvc6rrrNDmDCtZLlFzccbUJPDb0tvgUBC5q4m8ybkP93Jcn1QB+RYQ6PvBhw=="],
 

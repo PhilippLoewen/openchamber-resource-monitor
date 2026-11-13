@@ -1,7 +1,7 @@
 // Polls the service while the frame is on screen. A hidden frame (another
 // rail tab, a folded section) asks nothing; the service samples on, keeping
 // the history a reopening panel draws.
-import { HostRequestError, type HostClient } from '@openchamber/sdk';
+import { HostRequestError, type HostClient, type HostDevice } from '@openchamber/sdk';
 
 import { el } from './dom.ts';
 import type { Snapshot } from './snapshot.ts';
@@ -52,8 +52,28 @@ export const requestStop = async (host: HostClient, target: StopRequest): Promis
   }
 };
 
+let opensLocalPorts = true;
+
+/**
+ * Follows the frame's device: in the mobile app `localhost` is the phone itself, so a port can't
+ * be opened there and shows as a label. A host without `device` is a desktop with a mouse.
+ * True when ports change between links and labels, so drawn ones need redrawing.
+ */
+export const applyDevice = (device: HostDevice | undefined): boolean => {
+  const opens = (device?.formFactor ?? 'desktop') === 'desktop';
+  document.documentElement.dataset.pointer = device?.pointer ?? 'fine';
+  if (opens === opensLocalPorts) return false;
+  opensLocalPorts = opens;
+  return true;
+};
+
 /** A dev server's port: a click opens it, in the desktop app beside the chat. */
-export const portButton = (host: HostClient, port: number): HTMLButtonElement => {
+export const portButton = (host: HostClient, port: number): HTMLElement => {
+  if (!opensLocalPorts) {
+    const label = el('span', 'port static', `:${port}`);
+    label.dataset.key = `port-label:${port}`;
+    return label;
+  }
   const button = el('button', 'port', `:${port}`);
   button.type = 'button';
   // reconcileChildren keeps the first button's click handler, so a reused button must open the same port.

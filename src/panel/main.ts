@@ -2,7 +2,7 @@ import { connectHost } from '@openchamber/sdk';
 import { applyHostReady } from '@openchamber/sdk/ui';
 
 import { mountChart } from '../shared/chart.ts';
-import { FAILURE_TEXT, POLL_MS, portButton, requestStop, startPolling, type PollFailure, type StopRequest } from '../shared/client.ts';
+import { FAILURE_TEXT, POLL_MS, applyDevice, portButton, requestStop, startPolling, type PollFailure, type StopRequest } from '../shared/client.ts';
 import {
   COLORS,
   GROUP_LABELS,
@@ -382,8 +382,6 @@ const render = (snapshot: Snapshot): void => {
 
   hostName.textContent = system.hostname;
   hostMeta.replaceChildren(...phrases([platformName(system.platform), system.arch, `up ${formatUptime(system.uptimeSeconds)}`, system.cpuModel].filter(Boolean)));
-  live.textContent = `Live · every ${INTERVAL_SECONDS} s`;
-  live.classList.remove('stale');
 
   cpu.value.textContent = formatPercent(system.cpu);
   cpu.side.textContent = `${system.cores} cores`;
@@ -487,6 +485,7 @@ let started = false;
 host.onReady((context) => {
   applyHostReady(context, document.documentElement);
   setLocale(context.locale);
+  if (applyDevice(context.device) && lastSnapshot) render(lastSnapshot);
   if (context.features?.deviceStorage === true && !deviceStorage) {
     deviceStorage = true;
     void loadCollapsed();
@@ -496,5 +495,8 @@ host.onReady((context) => {
   ({ refresh } = startPolling(host, root, (snapshot) => {
     failure = null;
     render(snapshot);
+    // Only a fresh answer is live; redrawing a kept snapshot (a fold, a new device) leaves "Paused" alone.
+    live.textContent = `Live · every ${INTERVAL_SECONDS} s`;
+    live.classList.remove('stale');
   }, showFailure));
 });

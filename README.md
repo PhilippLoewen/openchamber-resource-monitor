@@ -10,7 +10,7 @@ Stop on a dev server or a terminal job ends that command with everything it star
 
 In OpenChamber, open Settings → Integrations and press Install on the Resource Monitor card, or add this repository's Git URL in Settings → Extensions. Approve the local service when asked: the numbers come from a small process OpenChamber starts next to the panel.
 
-Web and desktop, on macOS, Linux and Windows. The phone app and VS Code don't load extensions.
+Web and desktop, on macOS, Linux and Windows. From OpenChamber 2.7.1 the phone shows it too, for the server it connects to: the panel as a tab of the workspace, the readout in the Work status tab. The panel's charts read on touch and drag sideways to scrub, and its ports are labels there, since `localhost` on a phone is the phone. The Work status readout is drawn by the app, which doesn't tell the service what device is looking, so on the phone its port chips still open the phone's own `localhost`. VS Code doesn't load extensions.
 
 ## How it finds OpenChamber's processes
 

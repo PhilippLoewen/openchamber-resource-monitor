@@ -238,6 +238,89 @@ test.each(['render-error', 'connection-error'] as const)('panel recovers on subs
   }
 });
 
+test('a new ready while the service is unreachable keeps the panel paused', async () => {
+  const body = await snapshot();
+  const window = new Window();
+  try {
+    window.document.body.innerHTML = '<div id="root"></div>';
+    const root = window.document.querySelector<HTMLElement>('#root')!;
+    root.getBoundingClientRect = () => ({ width: 390 }) as DOMRect;
+    let ready: (context: object) => void = () => undefined;
+    let tick: () => void = () => undefined;
+    let reachable = true;
+    Object.assign(window, {
+      setInterval: (callback: () => void) => { tick = callback; return 1; },
+      testHost: {
+        onReady: (handler: (context: object) => void) => { ready = handler; },
+        serviceRequest: async () => {
+          if (!reachable) throw new Error('Connection closed');
+          return { status: 200, body: JSON.stringify(body) };
+        },
+      },
+    });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    window.eval(panel);
+    ready({});
+    await settle();
+    const live = root.querySelector<HTMLElement>('.live')!;
+    expect(live.textContent).toContain('Live');
+    reachable = false;
+    tick();
+    await settle();
+    expect(live.textContent).toBe('Paused');
+    // A device change redraws the kept snapshot; that is not a fresh reading.
+    ready({ device: { formFactor: 'phone', pointer: 'coarse', insets: { top: 0, right: 0, bottom: 0, left: 0 }, keyboard: 0 } });
+    expect(live.textContent).toBe('Paused');
+    expect(live.classList.contains('stale')).toBe(true);
+    expect(root.querySelector<HTMLElement>('.banner')!.hidden).toBe(false);
+  } finally {
+    await window.happyDOM.close();
+  }
+});
+
+test('on a phone ports are labels and the pointer is marked coarse', async () => {
+  const body = await snapshot();
+  body.servers = [{
+    pid: 200, name: 'vite', executable: 'node', command: 'vite', ports: [5173],
+    group: 'opencode', cpu: 0, memory: 1_000_000, job: null,
+  }];
+  const window = new Window();
+  try {
+    window.document.body.innerHTML = '<div id="root"></div>';
+    const root = window.document.querySelector<HTMLElement>('#root')!;
+    root.getBoundingClientRect = () => ({ width: 390 }) as DOMRect;
+    let ready: (context: object) => void = () => undefined;
+    const opened: string[] = [];
+    Object.assign(window, {
+      testHost: {
+        onReady: (handler: (context: object) => void) => { ready = handler; },
+        serviceRequest: async () => ({ status: 200, body: JSON.stringify(body) }),
+        openUrl: async (url: string) => { opened.push(url); },
+      },
+    });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    window.eval(panel);
+    ready({ device: { formFactor: 'phone', pointer: 'coarse', insets: { top: 0, right: 0, bottom: 0, left: 0 }, keyboard: 0 } });
+    await settle();
+    expect(window.document.documentElement.dataset.pointer).toBe('coarse');
+    const port = root.querySelector<HTMLElement>('.server .port')!;
+    expect(port.tagName).toBe('SPAN');
+    expect(port.textContent).toBe(':5173');
+    port.click();
+    expect(opened).toEqual([]);
+
+    // A new ready that says desktop, such as the same frame on a host without `device`, turns them back into links at once.
+    ready({});
+    const link = root.querySelector<HTMLElement>('.server .port')!;
+    expect(link.tagName).toBe('BUTTON');
+    expect(window.document.documentElement.dataset.pointer).toBe('fine');
+    link.click();
+    expect(opened).toEqual(['http://localhost:5173']);
+  } finally {
+    await window.happyDOM.close();
+  }
+});
+
 test('dev server ports open their address and stay right across samples', async () => {
   const body = await snapshot();
   const server = {

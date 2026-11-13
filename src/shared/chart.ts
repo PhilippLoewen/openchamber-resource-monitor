@@ -149,21 +149,37 @@ export const mountChart = (options: ChartOptions): ChartHandle => {
     hoverIndex = Math.min(values.length - 1, Math.max(0, index));
     drawHover();
   };
-  element.addEventListener('pointermove', (event) => {
+  // A finger has no hover: touching the chart reads the point under it, a sideways drag scrubs
+  // (vertical drags still scroll, see touch-action), and lifting it clears the reading.
+  const pointAt = (event: PointerEvent): void => {
     pointerX = event.clientX;
     hoverAt(event.clientX);
-  });
-  element.addEventListener('pointerleave', () => {
+  };
+  // Focus from a tap or click is not a keyboard visit: it must not pin the newest reading once the pointer leaves.
+  // On touch, focus comes after pointerleave, so only blur or a key press clears the mark: a Tab
+  // into the chart is a keyboard visit even when a tap never focused it.
+  let focusFromPointer = false;
+  document.addEventListener('keydown', () => { focusFromPointer = false; }, true);
+  const release = (): void => {
     pointerX = null;
     hoverIndex = keyboardIndex;
     drawHover();
+  };
+  element.addEventListener('pointerdown', (event) => {
+    focusFromPointer = true;
+    pointAt(event);
   });
+  element.addEventListener('pointermove', pointAt);
+  element.addEventListener('pointerleave', release);
+  element.addEventListener('pointercancel', release);
   element.addEventListener('focus', () => {
+    if (focusFromPointer) return;
     keyboardIndex = values.length > 0 ? values.length - 1 : null;
     hoverIndex = keyboardIndex;
     drawHover();
   });
   element.addEventListener('blur', () => {
+    focusFromPointer = false;
     keyboardIndex = null;
     if (pointerX === null) hoverIndex = null;
     drawHover();

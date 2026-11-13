@@ -8,7 +8,8 @@ export const BASE_STYLE = `
   .num { font-variant-numeric: tabular-nums; }
   .muted { color: var(--oc-muted); }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .chart { position: relative; width: 100%; }
+  /* A sideways drag scrubs the history; an upward or downward one still scrolls the panel, and pinch still zooms. */
+  .chart { position: relative; width: 100%; touch-action: pan-y pinch-zoom; }
   .chart svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   .chart-grid { stroke: var(--oc-border); stroke-width: 1; vector-effect: non-scaling-stroke; opacity: .5; fill: none; }
   .chart-cursor, .chart-dot, .chart-tip { position: absolute; pointer-events: none; opacity: 0; }
@@ -24,7 +25,12 @@ export const BASE_STYLE = `
     0 0 0 1px rgb(0 0 0 / .36), 0 1px 1px -.5px rgb(0 0 0 / .22); }
   .port { display: inline-flex; align-items: center; min-height: 1.285714rem; padding: 0 .428571rem; border: 0; border-radius: 4px; font: .785714rem var(--oc-mono); cursor: pointer;
     background: color-mix(in srgb, var(--oc-primary) 14%, transparent); color: var(--oc-primary-text, var(--oc-primary)); }
-  .port:hover, .port:focus-visible { background: color-mix(in srgb, var(--oc-primary) 24%, transparent); }
+  button.port:focus-visible { background: color-mix(in srgb, var(--oc-primary) 24%, transparent); }
+  /* A tap leaves :hover stuck on touch screens, so only a real hover tints. */
+  @media (hover: hover) { button.port:hover { background: color-mix(in srgb, var(--oc-primary) 24%, transparent); } }
+  /* Where localhost is the phone, a port is a label, not a link. */
+  .port.static { cursor: default; background: color-mix(in srgb, var(--oc-fg) 6%, transparent); color: var(--oc-muted); }
+  [data-pointer="coarse"] button.port { min-height: 2.571429rem; padding: 0 .714286rem; }
   .chart:focus-visible, .disclosure:focus-visible, .stop:focus-visible, .port:focus-visible { outline: 2px solid var(--oc-primary); outline-offset: 2px; }
   @media (prefers-reduced-motion: reduce) {
     .gname::before, .title-line::before { transition: none !important; }
@@ -154,7 +160,11 @@ export const PANEL_STYLE = `
   .stop { flex: none; min-height: 1.714286rem; min-width: 1.714286rem; max-width: 7rem; padding: .142857rem .285714rem;
     border: 0; border-radius: 4px; background: color-mix(in srgb, var(--oc-fg) 6%, transparent);
     font: .785714rem/1.4 var(--oc-font); color: color-mix(in srgb, var(--oc-fg) 75%, transparent); cursor: pointer; }
-  .stop:hover, .stop:focus-visible, .stop.armed { color: var(--oc-error-text, var(--oc-error)); background: color-mix(in srgb, var(--oc-error) 10%, transparent); }
+  .stop:focus-visible, .stop.armed { color: var(--oc-error-text, var(--oc-error)); background: color-mix(in srgb, var(--oc-error) 10%, transparent); }
+  @media (hover: hover) { .stop:hover { color: var(--oc-error-text, var(--oc-error)); background: color-mix(in srgb, var(--oc-error) 10%, transparent); } }
+  /* Finger-sized targets, the UI kit's 36px for small buttons and triggers. */
+  [data-pointer="coarse"] .stop { min-height: 2.571429rem; min-width: 2.571429rem; padding: .285714rem .571429rem; }
+  [data-pointer="coarse"] .disclosure { min-height: 2.571429rem; justify-content: center; }
   .stop.armed { font-weight: 600; }
   .stop:disabled { cursor: default; opacity: .6; }
   .stop:active:not(:disabled) { background: color-mix(in srgb, var(--oc-error) 16%, transparent); }
