@@ -34,6 +34,25 @@ const INTERVAL_SECONDS = POLL_MS / 1000;
 
 const nowrap = (text: string): HTMLElement => el('span', 'nowrap', text);
 
+/**
+ * Whether the next click on `target` comes from a finger or a pen, judged by the pointer that
+ * pressed it rather than the device, so a mouse on a touch laptop keeps the desktop behaviour.
+ * A keyboard click is not.
+ */
+const touchClicks = (target: HTMLElement): (() => boolean) => {
+  let pointerType = '';
+  target.addEventListener('pointerdown', (event) => { pointerType = event.pointerType; });
+  // A touch that turned into a scroll never clicks; a later key press must not inherit it.
+  const forget = (): void => { pointerType = ''; };
+  target.addEventListener('pointercancel', forget);
+  target.addEventListener('keydown', forget);
+  return () => {
+    const touch = pointerType === 'touch' || pointerType === 'pen';
+    pointerType = '';
+    return touch;
+  };
+};
+
 // ----- Skeleton, built once -----
 
 const banner = el('div', 'banner');
@@ -101,7 +120,12 @@ const columns = (): HTMLElement => {
   cpuHead.title = 'CPU as a percentage of total machine capacity, on the same scale as the CPU card.';
   return el('div', 'cols', '', [el('span'), el('span'), cpuHead, el('span', 'cell', 'Memory')]);
 };
-const actionCell = (button?: HTMLElement): HTMLElement => el('span', 'action', '', button ? [button] : []);
+const actionCell = (button?: HTMLElement): HTMLElement => {
+  const cell = el('span', 'action', '', button ? [button] : []);
+  // Keyed, so the cell and its Stop survive the name cell changing tag (a job turning foldable or plain).
+  cell.dataset.key = 'action';
+  return cell;
+};
 
 const serversCount = el('span', 'count');
 const serversList = el('div', 'list');
@@ -145,6 +169,7 @@ const stopButton = (label: string, question: string, target: StopRequest): HTMLB
   button.setAttribute('aria-label', `${label}: ${question.replace(/\?$/, '')}`);
   let armed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const byTouch = touchClicks(button);
   const disarm = (): void => {
     armed = false;
     button.classList.remove('armed');
@@ -154,11 +179,14 @@ const stopButton = (label: string, question: string, target: StopRequest): HTMLB
   button.addEventListener('click', (event) => {
     event.preventDefault();
     event.stopPropagation();
+    const touch = byTouch();
     if (button.disabled) return;
     if (!armed) {
       armed = true;
       button.classList.add('armed');
-      button.textContent = question;
+      // Tapped on a phone, the row beside it already names the job, and the full question
+      // would squeeze that name into a sliver. The aria-label still reads the whole question.
+      button.textContent = touch ? `${label}?` : question;
       button.setAttribute('aria-label', question);
       clearTimeout(timer);
       timer = setTimeout(disarm, 4_000);
@@ -200,11 +228,36 @@ const textBlock = (title: string, detail: string): HTMLElement => {
   return block;
 };
 
+// What a mouse reads in a row's tooltip (pid, the exact command line), a finger gets by tapping
+// the row: the text opens across the row, under it. reconcileChildren copies the class from each
+// fresh row, so the rows a tap opened are kept here by key, and dropped once they're gone.
+const revealedRows = new Set<string>();
+
+const revealOnTap = (row: HTMLElement, key: string, text: string, toggles = true): void => {
+  row.title = text;
+  row.append(el('span', 'pextra', text));
+  if (toggles) {
+    row.dataset.reveal = key;
+    row.classList.toggle('revealed', revealedRows.has(key));
+  }
+  const byTouch = touchClicks(row);
+  row.addEventListener('click', (event) => {
+    // A reused row keeps this first handler, so it asks the row as drawn now: a job that turned
+    // foldable no longer reveals on a tap, one that turned plain does.
+    const current = row.dataset.reveal;
+    // Stop and the ports stop their clicks; a disclosure inside the row is its own action.
+    if (!byTouch() || !current || (event.target instanceof Element && event.target.closest('button'))) return;
+    if (revealedRows.has(current)) revealedRows.delete(current);
+    else revealedRows.add(current);
+    row.classList.toggle('revealed', revealedRows.has(current));
+  });
+};
+
 const processRow = (process: ProcessRow, role: 'root' | 'self' | 'other', className = 'row'): HTMLElement => {
   const { title, detail } = processLabel(process, role);
   const row = el('div', className, '', [textBlock(title, detail), actionCell(), cpuCell(process.cpu, 'per-core'), memoryCell(process.memory)]);
   row.dataset.key = `process:${process.pid}:${process.name}`;
-  row.title = `${process.name} · pid ${process.pid}${process.command ? `\n${process.command}` : ''}`;
+  revealOnTap(row, row.dataset.key, `${process.name} · pid ${process.pid}${process.command ? `\n${process.command}` : ''}`);
   return row;
 };
 
@@ -217,7 +270,8 @@ const jobRow = (job: Job, stoppable: boolean): HTMLElement => {
   const detail = jobDetail(job);
   const stop = stoppable ? stopButton('Stop', `Stop ${job.title}?`, { kind: 'job', pid: job.pid, name: job.name }) : undefined;
   const line = el('div', foldable ? 'row job foldable' : 'row job', '', [textBlock(job.title, detail), actionCell(stop), cpuCell(job.cpu, 'per-core'), memoryCell(job.memory)]);
-  line.title = job.command || job.title;
+  // A foldable job's tap unfolds it, and its command line opens with it.
+  revealOnTap(line, `job:${job.pid}:${job.name}`, job.command || job.title, !foldable);
   line.classList.toggle('open', open);
   // Unfolded, commands wrap in full instead of ending in an ellipsis.
   const wrapper = el('div', open ? 'job-wrap open' : 'job-wrap', '', [line]);
@@ -307,7 +361,7 @@ const serverRow = (server: DevServer): HTMLElement => {
   who.append(detail);
   const row = el('div', 'row server', '', [who, actionCell(stop), cpuCell(server.cpu, 'per-core'), memoryCell(server.memory)]);
   row.dataset.key = `server:${server.pid}:${server.executable}`;
-  row.title = `pid ${server.pid}${server.command ? `\n${server.command}` : ''}`;
+  revealOnTap(row, row.dataset.key, `pid ${server.pid}${server.command ? `\n${server.command}` : ''}`);
   return row;
 };
 
@@ -469,6 +523,10 @@ const render = (snapshot: Snapshot): void => {
 
   outsideSection.hidden = snapshot.outside.length === 0;
   reconcileChildren(outsideBox, snapshot.outside.map((row) => processRow(row, 'other')));
+
+  // Rows no longer drawn (ended, or inside a folded group or job) are forgotten, so the set can't grow.
+  const drawn = new Set([...root.querySelectorAll<HTMLElement>('[data-reveal]')].map((row) => row.dataset.reveal));
+  for (const key of revealedRows) if (!drawn.has(key)) revealedRows.delete(key);
 
   problems = snapshot.warnings.map((warning) => WARNING_TEXT[warning]);
   updateBanner();

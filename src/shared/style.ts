@@ -40,14 +40,15 @@ export const BASE_STYLE = `
   }
   @media (prefers-contrast: more) {
     .card, .banner, .chart-tip { outline: 1px solid var(--oc-fg); }
-    .muted, .label, .sub, .quiet, .stop, .footnote, .pdetail { color: var(--oc-fg) !important; }
+    .muted, .label, .sub, .quiet, .stop, .footnote, .pdetail, .pextra { color: var(--oc-fg) !important; }
   }
 `;
 
 export const PANEL_STYLE = `
   html, body { min-height: 100%; overflow-x: clip; }
   html { overflow-y: auto; }
-  #root { display: flex; flex-direction: column; gap: 1rem; padding: .857143rem .857143rem 1.428571rem; }
+  /* On a notched phone the last line stays above the home indicator; elsewhere the inset is 0. */
+  #root { display: flex; flex-direction: column; gap: 1rem; padding: .857143rem .857143rem calc(1.428571rem + var(--safe-bottom, 0px)); }
   .head { display: flex; align-items: flex-start; gap: 8px; }
   .head .titles { min-width: 0; flex: 1; }
   .host-name { font-size: .928571rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -149,6 +150,11 @@ export const PANEL_STYLE = `
   .job.foldable.open .title-line::before { transform: rotate(90deg); }
   .job-wrap.open .pdetail { white-space: normal; overflow-wrap: anywhere; }
   .pdetail { user-select: text; }
+  /* A tooltip's text, shown in the row after a tap; an unfolded job shows it on a touch screen. */
+  .pextra { display: none; grid-column: 1 / -1; margin-top: 2px; color: var(--oc-muted); font: .785714rem/1.35 var(--oc-mono);
+    white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+  .revealed .pextra, [data-pointer="coarse"] .job.open .pextra { display: block; }
+  .revealed .pdetail { white-space: normal; overflow-wrap: anywhere; }
   .members { display: flex; flex-direction: column; padding: 0 0 6px 16px; }
   .row.member { padding: 3px 2px; font-size: .821429rem; }
   .row.member .pname { color: var(--oc-muted); }

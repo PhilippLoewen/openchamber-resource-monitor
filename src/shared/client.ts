@@ -62,6 +62,10 @@ let opensLocalPorts = true;
 export const applyDevice = (device: HostDevice | undefined): boolean => {
   const opens = (device?.formFactor ?? 'desktop') === 'desktop';
   document.documentElement.dataset.pointer = device?.pointer ?? 'fine';
+  // The home indicator's strip, which a phone's workspace tab leaves to the frame.
+  const bottom = device?.insets?.bottom;
+  const inset = typeof bottom === 'number' && Number.isFinite(bottom) && bottom > 0 ? Math.min(bottom, 200) : 0;
+  document.documentElement.style.setProperty('--safe-bottom', `${inset}px`);
   if (opens === opensLocalPorts) return false;
   opensLocalPorts = opens;
   return true;

@@ -321,6 +321,152 @@ test('on a phone ports are labels and the pointer is marked coarse', async () =>
   }
 });
 
+test('a tap reveals a row\'s pid and command across polls, and arms Stop with a short question', async () => {
+  const body = await snapshot();
+  body.servers = [{
+    pid: 200, name: 'vite', executable: 'node', command: 'vite --port 5173', ports: [5173],
+    group: 'terminals', cpu: 0, memory: 1_000_000,
+    job: { pid: 199, name: 'bun', title: 'bun run dev' },
+  }];
+  const window = new Window();
+  try {
+    window.document.body.innerHTML = '<div id="root"></div>';
+    const root = window.document.querySelector<HTMLElement>('#root')!;
+    root.getBoundingClientRect = () => ({ width: 390 }) as DOMRect;
+    let tick: () => void = () => undefined;
+    Object.assign(window, {
+      setInterval: (callback: () => void) => { tick = callback; return 1; },
+      testHost: {
+        onReady: (ready: (context: object) => void) => ready({ device: { formFactor: 'phone', pointer: 'coarse', insets: { top: 0, right: 0, bottom: 34, left: 0 }, keyboard: 0 } }),
+        serviceRequest: async () => ({ status: 200, body: JSON.stringify(body) }),
+      },
+    });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const tap = (target: HTMLElement, pointerType = 'touch') => {
+      target.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, pointerType }));
+      target.click();
+    };
+    window.eval(panel);
+    await settle();
+    expect(window.document.documentElement.style.getPropertyValue('--safe-bottom')).toBe('34px');
+    const row = root.querySelector<HTMLElement>('.server')!;
+    expect(row.querySelector('.pextra')!.textContent).toBe('pid 200\nvite --port 5173');
+
+    // A mouse click keeps the tooltip; a tap opens the text, and it stays open through a poll.
+    tap(row, 'mouse');
+    expect(row.classList.contains('revealed')).toBe(false);
+    tap(row);
+    expect(row.classList.contains('revealed')).toBe(true);
+    tick();
+    await settle();
+    expect(root.querySelector('.server')).toBe(row);
+    expect(row.classList.contains('revealed')).toBe(true);
+
+    // A touch that became a scroll leaves no trace: a click without a pointer (a key) asks the full question.
+    const stop = row.querySelector<HTMLElement>('.stop')!;
+    stop.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }));
+    stop.dispatchEvent(new window.PointerEvent('pointercancel', { bubbles: true, pointerType: 'touch' }));
+    stop.click();
+    expect(stop.textContent).toBe('Stop bun run dev?');
+
+    // A new target is a new, unarmed button (its key changes); the row stays and stays open.
+    body.servers[0]!.job = { pid: 198, name: 'bun', title: 'bun run dev' };
+    tick();
+    await settle();
+    expect(root.querySelector('.server')).toBe(row);
+
+    // Stop takes its own tap: it arms without folding the text away.
+    const fresh = row.querySelector<HTMLElement>('.stop')!;
+    expect(fresh).not.toBe(stop);
+    tap(fresh);
+    expect(fresh.textContent).toBe('Stop?');
+    expect(fresh.getAttribute('aria-label')).toBe('Stop bun run dev?');
+    expect(row.classList.contains('revealed')).toBe(true);
+    tap(row);
+    expect(row.classList.contains('revealed')).toBe(false);
+  } finally {
+    await window.happyDOM.close();
+  }
+});
+
+test('a job that stops or starts being foldable still reveals on tap', async () => {
+  const body = await snapshot();
+  const member = { pid: 201, ppid: 200, name: 'node', label: 'vite', command: 'vite', cpu: 2, memory: 1_000_000, ports: [] };
+  const job: Job = { pid: 200, name: 'bun', title: 'bun run dev', command: 'bun run dev --watch', cpu: 2, memory: 1_000_000, ports: [], count: 2, members: [member] };
+  body.app.groups = body.app.groups.filter((group) => group.id !== 'terminals');
+  body.app.groups.push({ id: 'terminals', cpu: 2, memory: job.memory, count: 2, processes: [], jobs: [job] });
+  const window = new Window();
+  try {
+    window.document.body.innerHTML = '<div id="root"></div>';
+    const root = window.document.querySelector<HTMLElement>('#root')!;
+    root.getBoundingClientRect = () => ({ width: 390 }) as DOMRect;
+    let ready: (context: object) => void = () => undefined;
+    let tick: () => void = () => undefined;
+    Object.assign(window, {
+      setInterval: (callback: () => void) => { tick = callback; return 1; },
+      testHost: {
+        onReady: (handler: (context: object) => void) => { ready = handler; },
+        // A Stop request stays pending, so its "Stopping…" can be watched across polls.
+        serviceRequest: async ({ method }: { method: string }) => (method === 'POST'
+          ? new Promise(() => undefined)
+          : { status: 200, body: JSON.stringify(body) }),
+      },
+    });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const tapCell = (line: HTMLElement) => {
+      const cell = line.querySelector<HTMLElement>('.cell')!;
+      cell.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }));
+      cell.click();
+    };
+    window.eval(panel);
+    ready({ device: { formFactor: 'phone', pointer: 'coarse', insets: { top: 0, right: 0, bottom: 34, left: 0 }, keyboard: 0 } });
+    await settle();
+    // A host that sends no insets leaves no strip at the bottom.
+    ready({ device: { formFactor: 'phone', pointer: 'coarse' } });
+    expect(window.document.documentElement.style.getPropertyValue('--safe-bottom')).toBe('0px');
+
+    // Foldable: a tap beside the disclosure reveals nothing, it's the disclosure's row.
+    const line = root.querySelector<HTMLElement>('.job')!;
+    tapCell(line);
+    expect(line.classList.contains('revealed')).toBe(false);
+    const stop = line.querySelector<HTMLElement>('.stop')!;
+    stop.focus();
+    stop.click();
+    expect(stop.textContent).toBe('Stop bun run dev?');
+
+    // Its busy member goes idle: the same line is a plain row now, and a tap opens its command.
+    // Stop keeps its node, focus and confirmation through the change.
+    job.members = [];
+    tick();
+    await settle();
+    expect(root.querySelector('.job')).toBe(line);
+    expect(line.querySelector('.disclosure')).toBeNull();
+    expect(line.querySelector('.stop')).toBe(stop);
+    expect(window.document.activeElement).toBe(stop);
+    expect(stop.textContent).toBe('Stop bun run dev?');
+    tapCell(line);
+    expect(line.classList.contains('revealed')).toBe(true);
+
+    // The member is busy again while a stop is pending: foldable once more, a tap on its numbers
+    // leaves the text shut, and Stop still reads "Stopping…".
+    stop.click();
+    expect(stop.textContent).toBe('Stopping…');
+    job.members = [member];
+    tick();
+    await settle();
+    expect(root.querySelector('.job')).toBe(line);
+    expect(line.querySelector('.disclosure')).not.toBeNull();
+    expect(line.classList.contains('revealed')).toBe(false);
+    tapCell(line);
+    expect(line.classList.contains('revealed')).toBe(false);
+    expect(line.querySelector('.stop')).toBe(stop);
+    expect(stop.textContent).toBe('Stopping…');
+    expect(stop.hasAttribute('disabled')).toBe(true);
+  } finally {
+    await window.happyDOM.close();
+  }
+});
+
 test('dev server ports open their address and stay right across samples', async () => {
   const body = await snapshot();
   const server = {
