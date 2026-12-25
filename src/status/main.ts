@@ -4,7 +4,7 @@ import { connectHost } from '@openchamber/sdk';
 import { applyHostReady } from '@openchamber/sdk/ui';
 
 import { mountChart } from '../shared/chart.ts';
-import { FAILURE_TEXT, POLL_MS, portButton, startPolling } from '../shared/client.ts';
+import { FAILURE_TEXT, POLL_MS, applyDevice, portButton, startPolling } from '../shared/client.ts';
 import { el, reconcileChildren, setText } from '../shared/dom.ts';
 import { COLORS, PRESSURE_PERCENT, formatBytes, formatPercent, formatUsage, percentOf, setLocale } from '../shared/format.ts';
 import { HISTORY_POINTS, type Snapshot } from '../shared/snapshot.ts';
@@ -57,7 +57,10 @@ note.setAttribute('role', 'status');
 root.append(note, appLine, cpuLine, memoryLine, gpuLine, serversLine);
 for (const line of [appLine, cpuLine, memoryLine, gpuLine]) line.hidden = true;
 
+let lastSnapshot: Snapshot | null = null;
+
 const render = (snapshot: Snapshot): void => {
+  lastSnapshot = snapshot;
   const { system, app } = snapshot;
   // Without the process list the OpenChamber line would show a stale number as live.
   const processesMissing = snapshot.warnings.includes('processes-unavailable');
@@ -113,9 +116,13 @@ let started = false;
 host.onReady((context) => {
   applyHostReady(context, document.documentElement);
   setLocale(context.locale);
+  // As in the panel: finger-sized ports, and labels where localhost is the phone.
+  if (applyDevice(context.device) && lastSnapshot) render(lastSnapshot);
   if (started) return;
   started = true;
   startPolling(host, root, render, (failure) => {
+    // A device change must not draw the old readings over the failure.
+    lastSnapshot = null;
     note.hidden = false;
     note.className = 'note error';
     note.textContent = FAILURE_TEXT[failure];
