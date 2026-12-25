@@ -32,3 +32,15 @@ Keep these when upstream touches the same code:
 - **Charts** keep the adaptive window (`spanFor`, two-minute minimum), keyboard and screen-reader support, and `placeTip` for the hover label.
 - **Phone.** Upstream's `ea43f7f` and the fork's `ad8d207` built the phone panel separately; the fork's is kept. The touch layout follows `ready.device` (`applyDevice` sets `data-pointer` and `--safe-bottom`), ports are labels where `localhost` is the phone, and a touch on a chart reads while held instead of pinning. From upstream it takes the tap that reveals a row's tooltip text (kept across polls in `revealedRows`), the short "Stop?" on a tap, and the bottom safe area.
 - **Styles** are in `rem`, with focus rings and reduced-motion, reduced-transparency and high-contrast rules.
+- **Text and target sizes.** Two sizes from the host's root size, `--x-text` (at least 14px) for what is read and `--x-small` (at least 13px, 14px under a finger) for labels, counts and command lines; no fixed or smaller `font-size`. Under a finger a disclosure and a row are 44px, Stop and a port 36px. Neither frame hides horizontal overflow.
+- **Stop says what and where.** A tapped Stop shows its whole question on a line under its row (`stopQuestion`, `stopFailure`), a failed stop says so under the row, and the banner names the job. Only one Stop is armed at a time (`armedStop`), and rows that stop the same job have different keys (`place`). Unused chart labels are `display: none`, since nothing clips them any more.
+- **Work Status frame** follows `ready.device` like the panel (`applyDevice`).
+
+## Checking the panel's sizes
+
+`dev/panel-check.config.mjs` (panel) and `dev/status-check.config.mjs` (Work Status frame) are configs for the `panel-check.mjs` script of the `openchamber-extension-ui` skill. It opens the built frames in headless Chromium at phone, tablet and side panel sizes with the canned snapshots in `dev/panel-check.fixtures.mjs`, and fails on text or touch targets that are too small and on horizontal overflow. Run it after `bun run build` when a merge touched `src/shared/style.ts` or the panel's rows:
+
+```bash
+node <skill>/scripts/panel-check.mjs dev/panel-check.config.mjs <out-dir>
+node <skill>/scripts/panel-check.mjs dev/status-check.config.mjs <out-dir>
+```

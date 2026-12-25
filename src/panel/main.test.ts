@@ -113,7 +113,10 @@ test('polling preserves disclosure focus, stop confirmation and pending requests
     await settle();
     expect(stop.hasAttribute('disabled')).toBe(false);
     expect(stop.textContent).toBe('Stop');
-    expect(root.querySelector('.banner')!.textContent).toContain('Could not stop');
+    // The banner may be a screen away, so it names the job; the job's own row says it too, across polls.
+    expect(root.querySelector('.banner')!.textContent).toContain('Could not stop bun run dev.');
+    expect(stop.closest('.job')!.querySelector('.stop-note.failed')!.textContent).toContain('Could not stop it');
+    expect(root.querySelectorAll('.stop-note').length).toBe(1);
     stop.click();
     expect(stop.textContent).toBe('Stop bun run dev?');
     job.name = 'node';
@@ -382,8 +385,83 @@ test('a tap reveals a row\'s pid and command across polls, and arms Stop with a 
     expect(fresh.textContent).toBe('Stop?');
     expect(fresh.getAttribute('aria-label')).toBe('Stop bun run dev?');
     expect(row.classList.contains('revealed')).toBe(true);
+    // The short button leaves the question to a line under the row, which a poll keeps.
+    expect(row.querySelector('.stop-note')!.textContent).toBe('Stop bun run dev?');
+    tick();
+    await settle();
+    expect(row.querySelector('.stop')).toBe(fresh);
+    expect(row.querySelector('.stop-note')!.textContent).toBe('Stop bun run dev?');
     tap(row);
     expect(row.classList.contains('revealed')).toBe(false);
+  } finally {
+    await window.happyDOM.close();
+  }
+});
+
+test('only one tapped Stop asks at a time, under its own row, and takes its question with it', async () => {
+  const body = await snapshot();
+  const owner = { pid: 199, name: 'bun', title: 'bun run dev' };
+  // Two servers of one job, and the job itself: three buttons that stop the same thing.
+  body.servers = [5173, 8000].map((port, index) => ({
+    pid: 200 + index, name: index === 0 ? 'vite' : 'api', executable: 'node', command: '', ports: [port],
+    group: 'terminals' as const, cpu: 0, memory: 1_000_000, job: owner,
+  }));
+  const job: Job = { ...owner, command: 'bun run dev', cpu: 0, memory: 1_000_000, ports: [5173, 8000], count: 1, members: [] };
+  body.app.groups = [...body.app.groups.filter((group) => group.id !== 'terminals'), { id: 'terminals', cpu: 0, memory: job.memory, count: 1, processes: [], jobs: [job] }];
+  const window = new Window();
+  try {
+    window.document.body.innerHTML = '<div id="root"></div>';
+    const root = window.document.querySelector<HTMLElement>('#root')!;
+    root.getBoundingClientRect = () => ({ width: 390 }) as DOMRect;
+    const timers = new Map<number, () => void>();
+    Object.assign(window, {
+      setInterval: () => 1,
+      setTimeout: (callback: () => void) => { timers.set(timers.size + 1, callback); return timers.size; },
+      clearTimeout: (id: number) => { timers.delete(id); },
+      testHost: {
+        onReady: (ready: (context: object) => void) => ready({ device: { formFactor: 'phone', pointer: 'coarse' } }),
+        serviceRequest: async () => ({ status: 200, body: JSON.stringify(body) }),
+      },
+    });
+    const tap = (target: HTMLElement) => {
+      target.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }));
+      target.click();
+    };
+    const notes = () => [...root.querySelectorAll<HTMLElement>('.stop-note')];
+    window.eval(panel);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const [first, second] = [...root.querySelectorAll<HTMLElement>('.server .stop')];
+    const jobStop = () => root.querySelector<HTMLElement>('.group[data-key="terminals"] .job .stop')!;
+
+    tap(first!);
+    expect(notes().length).toBe(1);
+    expect(notes()[0]!.closest('.server')).toBe(first!.closest('.server'));
+
+    // Arming another settles the first: no armed button is left without its question.
+    tap(second!);
+    expect(first!.textContent).toBe('Stop');
+    expect(second!.textContent).toBe('Stop?');
+    expect(notes().length).toBe(1);
+    expect(notes()[0]!.closest('.server')).toBe(second!.closest('.server'));
+    tap(jobStop());
+    expect(second!.textContent).toBe('Stop');
+    expect(notes().length).toBe(1);
+    expect(notes()[0]!.closest('.job')).toBe(jobStop().closest('.job'));
+
+    // Folded away, the armed button is gone and so is its question; the one drawn on unfolding starts fresh.
+    const fold = root.querySelector<HTMLElement>('.group[data-key="terminals"] .gname')!;
+    fold.click();
+    expect(notes().length).toBe(0);
+    fold.click();
+    expect(jobStop().textContent).toBe('Stop');
+    expect(notes().length).toBe(0);
+
+    // Left alone, it settles back after its four seconds.
+    tap(jobStop());
+    expect(notes().length).toBe(1);
+    for (const callback of [...timers.values()]) callback();
+    expect(jobStop().textContent).toBe('Stop');
+    expect(notes().length).toBe(0);
   } finally {
     await window.happyDOM.close();
   }

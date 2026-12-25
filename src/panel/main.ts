@@ -159,22 +159,69 @@ root.append(banner, head, grid, appCard, serversSection, processesSection, outsi
 let refresh: () => void = () => undefined;
 
 /**
+ * A line under the row a Stop belongs to, where the eye already is: the whole question while a tapped
+ * Stop waits for its second tap (the button only says "Stop?", and the name beside it may be cut off),
+ * or that the stop failed. Kept by the button's key, so the rows drawn on the next poll show it again.
+ */
+type StopNote = { key: string; text: string };
+let stopQuestion: StopNote | null = null;
+let stopFailure: StopNote | null = null;
+/** The one Stop waiting for its second click. Arming another settles it, and so does its button leaving the page. */
+let armedStop: { button: HTMLElement; disarm: () => void } | null = null;
+
+/** Draws the kept snapshot again. One that cannot be drawn is the poll's to report, not a click's. */
+const redraw = (): void => {
+  if (!lastSnapshot) return;
+  try {
+    render(lastSnapshot);
+  } catch {
+    // The next poll shows the failure.
+  }
+};
+
+const withStopNote = <T extends HTMLElement>(row: T, stop: HTMLElement | undefined): T => {
+  const shown = [stopQuestion, stopFailure].find((note) => note !== null && note.key === stop?.dataset.key);
+  if (!stop || !shown) return row;
+  const note = el('span', shown === stopQuestion ? 'stop-note' : 'stop-note failed', shown.text);
+  note.dataset.key = 'stop-note';
+  // The button's label already asks the question, and the banner announces a failure.
+  note.setAttribute('aria-hidden', 'true');
+  row.append(note);
+  return row;
+};
+
+/**
  * A text button that asks once before it acts: the first click turns it
  * into "Stop …?", the second stops. It settles back after a few seconds.
+ * Rows that stop the same job (a server, another server, the job itself) each pass a `place`,
+ * which keeps their buttons, and the line under each, apart.
  */
-const stopButton = (label: string, question: string, target: StopRequest): HTMLButtonElement => {
+const stopButton = (label: string, question: string, target: StopRequest, place = ''): HTMLButtonElement => {
   const button = el('button', 'stop', label);
   button.type = 'button';
-  button.dataset.key = JSON.stringify([target, question]);
+  const key = JSON.stringify([target, question, place]);
+  button.dataset.key = key;
   button.setAttribute('aria-label', `${label}: ${question.replace(/\?$/, '')}`);
   let armed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // The question this button put under its row; a button drawn later with the same key has its own.
+  let asked: StopNote | null = null;
   const byTouch = touchClicks(button);
+  const forgetQuestion = (): void => {
+    const mine = asked !== null && stopQuestion === asked;
+    asked = null;
+    if (!mine) return;
+    stopQuestion = null;
+    redraw();
+  };
   const disarm = (): void => {
+    clearTimeout(timer);
     armed = false;
+    if (armedStop?.button === button) armedStop = null;
     button.classList.remove('armed');
     button.textContent = label;
     button.setAttribute('aria-label', `${label}: ${question.replace(/\?$/, '')}`);
+    forgetQuestion();
   };
   button.addEventListener('click', (event) => {
     event.preventDefault();
@@ -182,26 +229,36 @@ const stopButton = (label: string, question: string, target: StopRequest): HTMLB
     const touch = byTouch();
     if (button.disabled) return;
     if (!armed) {
+      // Only one Stop asks at a time, so an armed button never waits without its question in view.
+      armedStop?.disarm();
       armed = true;
+      armedStop = { button, disarm };
       button.classList.add('armed');
-      // Tapped on a phone, the row beside it already names the job, and the full question
-      // would squeeze that name into a sliver. The aria-label still reads the whole question.
+      // Tapped on a phone, the full question in the button would squeeze the job's name into a
+      // sliver, so the button stays short and the question takes a line of its own under the row.
       button.textContent = touch ? `${label}?` : question;
       button.setAttribute('aria-label', question);
-      clearTimeout(timer);
       timer = setTimeout(disarm, 4_000);
+      if (touch) {
+        asked = { key, text: question };
+        stopQuestion = asked;
+        redraw();
+      }
       return;
     }
     clearTimeout(timer);
+    // Pending, it is no longer the armed one: arming another Stop must not reset it.
+    if (armedStop?.button === button) armedStop = null;
     button.disabled = true;
     button.textContent = 'Stopping…';
     button.setAttribute('aria-label', `Stopping… ${question.replace(/\?$/, '')}`);
     void requestStop(host, target).then((ok) => {
       button.disabled = false;
       disarm();
-      if (!ok) showStopError();
+      if (!ok) showStopError(key, question.replace(/^Stop /, '').replace(/\?$/, ''));
       refresh();
     });
+    forgetQuestion();
   });
   return button;
 };
@@ -272,6 +329,7 @@ const jobRow = (job: Job, stoppable: boolean): HTMLElement => {
   const line = el('div', foldable ? 'row job foldable' : 'row job', '', [textBlock(job.title, detail), actionCell(stop), cpuCell(job.cpu, 'per-core'), memoryCell(job.memory)]);
   // A foldable job's tap unfolds it, and its command line opens with it.
   revealOnTap(line, `job:${job.pid}:${job.name}`, job.command || job.title, !foldable);
+  withStopNote(line, stop);
   line.classList.toggle('open', open);
   // Unfolded, commands wrap in full instead of ending in an ellipsis.
   const wrapper = el('div', open ? 'job-wrap open' : 'job-wrap', '', [line]);
@@ -328,7 +386,7 @@ const groupBlock = (group: ProcessGroup, roleOf: (row: ProcessRow) => 'root' | '
   const name = el('button', 'gname disclosure', '', [dot, el('b', '', GROUP_LABELS[group.id]), el('span', 'count', String(group.count))]);
   name.type = 'button';
   const collapsed = collapsedGroups.has(group.id);
-  const header = el('div', collapsed ? 'group-head foldable' : 'group-head foldable open', '', [name, actionCell(stopAll), cpuCell(group.cpu, 'share'), memoryCell(group.memory)]);
+  const header = withStopNote(el('div', collapsed ? 'group-head foldable' : 'group-head foldable open', '', [name, actionCell(stopAll), cpuCell(group.cpu, 'share'), memoryCell(group.memory)]), stopAll);
   name.setAttribute('aria-expanded', String(!collapsed));
   const toggle = (): void => {
     if (collapsedGroups.has(group.id)) collapsedGroups.delete(group.id);
@@ -354,7 +412,7 @@ const serverRow = (server: DevServer): HTMLElement => {
   const ports = server.ports.map((port) => portButton(host, port));
   // Ports wrap inside the name cell; who started it rides on the detail line, clear of Stop.
   const title = el('div', 'title-line ports-line', '', [el('span', 'port-set', '', ports), el('span', 'pname strong', server.name)]);
-  const stop = server.job ? stopButton('Stop', `Stop ${server.job.title}?`, { kind: 'job', pid: server.job.pid, name: server.job.name }) : undefined;
+  const stop = server.job ? stopButton('Stop', `Stop ${server.job.title}?`, { kind: 'job', pid: server.job.pid, name: server.job.name }, `server:${server.pid}`) : undefined;
   const who = el('div', 'who', '', [title]);
   const detail = el('span', 'pdetail', '', [el('span', 'origin', SERVER_ORIGIN[server.group])]);
   if (server.job) detail.append(el('span', '', server.job.title));
@@ -362,7 +420,7 @@ const serverRow = (server: DevServer): HTMLElement => {
   const row = el('div', 'row server', '', [who, actionCell(stop), cpuCell(server.cpu, 'per-core'), memoryCell(server.memory)]);
   row.dataset.key = `server:${server.pid}:${server.executable}`;
   revealOnTap(row, row.dataset.key, `pid ${server.pid}${server.command ? `\n${server.command}` : ''}`);
-  return row;
+  return withStopNote(row, stop);
 };
 
 const renderStack = (target: HTMLElement, parts: { value: number; color: string; label: string }[], total: number): void => {
@@ -383,7 +441,8 @@ const WARNING_TEXT = {
 const groupColor = (id: GroupId): string => COLORS[id];
 
 let failure: PollFailure | null = null;
-let stopError = false;
+/** What could not be stopped, while the banner says so. */
+let stopError: string | null = null;
 let stopErrorTimer: ReturnType<typeof setTimeout> | undefined;
 let problems: string[] = [];
 let lastSnapshot: Snapshot | null = null;
@@ -392,21 +451,28 @@ let lastSnapshot: Snapshot | null = null;
 const updateBanner = (): void => {
   const text = failure !== null
     ? FAILURE_TEXT[failure]
-    : stopError
-      ? 'Could not stop it. It may have ended already, or it is not something this panel stops.'
+    : stopError !== null
+      ? `Could not stop ${stopError}. It may have ended already, or it is not something this panel stops.`
       : problems.join(' ');
   banner.hidden = text === '';
-  banner.classList.toggle('error', failure !== null || stopError);
+  banner.classList.toggle('error', failure !== null || stopError !== null);
   banner.textContent = text;
 };
 
-function showStopError(): void {
-  stopError = true;
+/** The banner names what could not be stopped, since it may be a screen away from the row; the row says it too. */
+function showStopError(key: string, name: string): void {
+  stopError = name;
   clearTimeout(stopErrorTimer);
+  // The banner has the explanation; the row only marks which one it was.
+  const note = { key, text: 'Could not stop it.' };
   stopErrorTimer = setTimeout(() => {
-    stopError = false;
+    stopError = null;
+    if (stopFailure === note) stopFailure = null;
+    redraw();
     updateBanner();
   }, 6_000);
+  stopFailure = note;
+  redraw();
   updateBanner();
 }
 
@@ -530,6 +596,9 @@ const render = (snapshot: Snapshot): void => {
 
   problems = snapshot.warnings.map((warning) => WARNING_TEXT[warning]);
   updateBanner();
+
+  // An armed Stop that is no longer drawn (its group folded, its job ended) takes its question with it.
+  if (armedStop && !armedStop.button.isConnected) armedStop.disarm();
 };
 
 const showFailure = (next: PollFailure): void => {
